@@ -339,6 +339,7 @@ export class DateFormat {
             draft.microseconds = value ?? 0
             break
           }
+          // Differs from PHP: there a timestamp can have more than 14 digits.
           case 'U': value = timestamp = number(/[+-]?[0-9]{1,14}/y); break
           default: {
             const match = read(/(z|utc|gmt)(?![a-z0-9+-])|(?:gmt)?([+-])([01][0-9]|2[0-3]):?([0-5][0-9])/iy)

@@ -1,7 +1,9 @@
 {
   "name": "dittorules",
   "version": "0.1.0",
-  "description": "Laravel-style validation rules in YAML, with the same answers in JavaScript and Python",
+  "description": "Laravel-style validation rules for plain objects, with the same answers in JavaScript and Python",
+  "keywords": ["validation", "validator", "laravel", "rules", "schema", "i18n", "typescript"],
+  "author": "Daniel Maltarollo <daniel@maltarollo.net>",
   "license": "MIT AND BSD-3-Clause AND Unicode-3.0",
   "repository": { "type": "git", "url": "git+https://github.com/dmalta/dittorules-js.git" },
   "homepage": "https://github.com/dmalta/dittorules-js#readme",
@@ -9,6 +11,7 @@
   "type": "module",
   "engines": { "node": ">=22.18" },
   "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": ["dist", "NOTICE"],
   "sideEffects": false,
   "scripts": {

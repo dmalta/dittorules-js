@@ -22,8 +22,6 @@ export interface Catalog {
   words?: { [word: string]: string }
 }
 
-const BUILT_IN: Record<string, Catalog> = { en, 'pt-BR': ptBR }
-
 export type FormatLabel = (field: string) => string
 
 /** `pt_br` and `pt-BR` are the same language. */
@@ -33,29 +31,64 @@ export function normalizeTag(tag: string): string {
 
 const languageOf = (tag: string): string => tag.split('-')[0]!
 
+/** Texts by name, with the names that have a `*` split into parts beforehand. */
+interface Names<T> {
+  texts: { [name: string]: T }
+  starred: { parts: string[]; text: T }[]
+}
+
+/** A catalog, ready for lookups. */
+interface Source {
+  language: string
+  messages: Names<Message | { [rule: string]: Message }>
+  attributes: Names<string>
+  values: Names<{ [value: string]: string }>
+  words: { [word: string]: string }
+}
+
+function prepareNames<T>(texts: { [name: string]: T } = {}): Names<T> {
+  const starred = Object.entries(texts).filter(([name]) => name.includes('*'))
+  return { texts, starred: starred.map(([name, text]) => ({ parts: name.split('.'), text })) }
+}
+
+function prepareCatalog(tag: string, { messages, attributes, values, words = {} }: Catalog): Source {
+  return {
+    language: languageOf(tag),
+    messages: prepareNames(messages),
+    attributes: prepareNames(attributes),
+    values: prepareNames(values),
+    words,
+  }
+}
+
+const BUILT_IN = new Map([['en', prepareCatalog('en', en)], ['pt-br', prepareCatalog('pt-br', ptBR)]])
+
 /** All texts that a validator knows. */
 export class Texts {
-  private readonly schema = new Map<string, Catalog>()
-  private readonly catalogs = new Map<string, Catalog>()
+  private readonly schema = new Map<string, Source>()
+  private readonly catalogs = new Map(BUILT_IN)
   private readonly defaultTag: string
   readonly formatLabel: FormatLabel
 
   constructor(defaultLocale: string, schema: Record<string, Catalog>, catalogs: Record<string, Catalog>, formatLabel: FormatLabel = plainWords) {
     this.defaultTag = normalizeTag(defaultLocale)
     this.formatLabel = formatLabel
-    for (const [tag, catalog] of Object.entries(BUILT_IN)) this.catalogs.set(normalizeTag(tag), catalog)
-    for (const [tag, catalog] of Object.entries(catalogs)) {
-      checkCatalog(catalog, `catalogs.${tag}`, true)
+    for (const [name, catalog] of Object.entries(catalogs)) {
+      checkCatalog(catalog, `catalogs.${name}`, true)
+      const tag = normalizeTag(name)
       const added = structuredClone(catalog)
-      const known = this.catalogs.get(normalizeTag(tag)) ?? {}
-      this.catalogs.set(normalizeTag(tag), {
-        messages: { ...known.messages, ...added.messages },
-        attributes: { ...known.attributes, ...added.attributes },
-        values: { ...known.values, ...added.values },
-        words: { ...known.words, ...added.words },
-      })
+      const known = this.catalogs.get(tag)
+      this.catalogs.set(tag, prepareCatalog(tag, {
+        messages: { ...known?.messages.texts, ...added.messages },
+        attributes: { ...known?.attributes.texts, ...added.attributes },
+        values: { ...known?.values.texts, ...added.values },
+        words: { ...known?.words, ...added.words },
+      }))
     }
-    for (const [tag, catalog] of Object.entries(schema)) this.schema.set(normalizeTag(tag), structuredClone(catalog))
+    for (const [name, catalog] of Object.entries(schema)) {
+      const tag = normalizeTag(name)
+      this.schema.set(tag, prepareCatalog(tag, structuredClone(catalog)))
+    }
   }
 
   /**
@@ -67,12 +100,9 @@ export class Texts {
     const language = languageOf(wanted)
     const related = [...this.schema.keys(), ...this.catalogs.keys()].filter((tag) => languageOf(tag) === language)
     const tags = new Set([wanted, language, ...related, this.defaultTag, 'en'])
-    return [...tags].flatMap((tag) =>
-      [this.schema.get(tag), this.catalogs.get(tag)].flatMap((catalog) => (catalog ? [{ language: languageOf(tag), catalog }] : [])))
+    return [...tags].flatMap((tag) => [this.schema.get(tag), this.catalogs.get(tag)]).filter((source) => source !== undefined)
   }
 }
-
-type Source = { language: string; catalog: Catalog }
 
 /** Checks the shape of texts, so that a mistake does not wait for the first failure to show. */
 export function checkCatalog(catalog: unknown, place: string, isCatalog: boolean): asserts catalog is Catalog {
@@ -117,8 +147,8 @@ export class Writer implements Speaker {
   }
 
   label(name: string): string {
-    for (const { catalog } of this.sources) {
-      const label = findByName(catalog.attributes, name)
+    for (const { attributes } of this.sources) {
+      const label = findByName(attributes, name)[0]
       if (label !== undefined) return fill(label, positions(name))
     }
     return this.formatLabel(name)
@@ -126,13 +156,13 @@ export class Writer implements Speaker {
 
   value(name: string, value: Value): string {
     const word = isContainer(value) ? 'list' : value === null ? 'empty' : typeof value === 'boolean' ? String(value) : toText(value)
-    for (const { catalog } of this.sources) {
-      const text = isContainer(value) ? undefined : own(findByName(catalog.values, name), word)
+    for (const { values } of this.sources) {
+      const text = isContainer(value) ? undefined : own(findByName(values, name)[0], word)
       if (text !== undefined) return text
     }
     if (typeof value === 'string' || typeof value === 'number') return word
-    for (const { catalog } of this.sources) {
-      const text = own(catalog.words, word)
+    for (const { words } of this.sources) {
+      const text = own(words, word)
       if (text !== undefined) return text
     }
     return word
@@ -147,8 +177,8 @@ export class Writer implements Speaker {
   }
 
   private find(name: string, rule: string, variant: string | undefined, fallback: string | undefined): { text: MessageText; language: string } {
-    for (const { catalog, language } of this.sources) {
-      const text = findMessage(catalog.messages, name, rule, variant)
+    for (const { messages, language } of this.sources) {
+      const text = findMessage(messages, name, rule, variant)
       if (text !== undefined) return { text, language }
     }
     if (fallback !== undefined) return { text: fallback, language: 'en' }
@@ -160,22 +190,26 @@ function own<T>(map: { [key: string]: T } | undefined, key: string): T | undefin
   return map && Object.hasOwn(map, key) ? map[key] : undefined
 }
 
-/** The exact name first, then names with `*`. */
-function findByName<T>(map: { [name: string]: T } | undefined, name: string): T | undefined {
-  const exact = own(map, name)
-  if (exact !== undefined) return exact
-  const key = map && Object.keys(map).find((key) => key.includes('*') && matchesName(key, name))
-  return key === undefined ? undefined : map![key]
+/** The texts for a name, best first: the exact name, then names with `*` in the order of the file. A `*` stands for one part. */
+function findByName<T>({ texts, starred }: Names<T>, name: string): T[] {
+  const exact = own(texts, name)
+  const found: T[] = exact === undefined ? [] : [exact]
+  if (starred.length === 0) return found
+  const wanted = name.split('.')
+  for (const { parts, text } of starred) {
+    if (parts.length === wanted.length && parts.every((part, i) => part === '*' || part === wanted[i])) found.push(text)
+  }
+  return found
 }
 
-/** Laravel's order: `field.rule`, then `rule`, then `field`. For each, the first match in the file wins. */
-function findMessage(messages: Catalog['messages'], name: string, rule: string, variant: string | undefined): MessageText | undefined {
-  if (!messages) return undefined
-  const names = Object.keys(messages)
+/**
+ * Laravel's order: `field.rule`, then `rule`, then `field`.
+ * Differs from Laravel: in each step the exact name wins. There the first match in the file wins, also when it has a `*`.
+ */
+function findMessage(messages: Source['messages'], name: string, rule: string, variant: string | undefined): MessageText | undefined {
   for (const wanted of [`${name}.${rule}`, rule, name]) {
-    for (const key of names) {
-      if (!matchesName(key, wanted)) continue
-      let message: Message | undefined = messages[key] as Message
+    for (const found of findByName(messages, wanted)) {
+      let message: Message | undefined = found as Message
       if (wanted === name && isVariants(message)) message = own(message, rule)
       if (isVariants(message)) message = own(message, variant ?? '')
       if (message !== undefined) return message as MessageText
@@ -186,14 +220,6 @@ function findMessage(messages: Catalog['messages'], name: string, rule: string, 
 
 function isVariants(message: Message | undefined): message is { [variant: string]: MessageText } {
   return typeof message === 'object' && !Array.isArray(message)
-}
-
-/** A `*` stands for one part of a dotted name. */
-function matchesName(pattern: string, name: string): boolean {
-  if (!pattern.includes('*')) return pattern === name
-  const parts = name.split('.')
-  const wanted = pattern.split('.')
-  return wanted.length === parts.length && wanted.every((part, i) => part === '*' || part === parts[i])
 }
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']

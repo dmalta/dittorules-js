@@ -1,7 +1,8 @@
 # Ditto Rules
 
-Laravel-style validation rules in YAML, for JavaScript and TypeScript. The [Python package](https://github.com/dmalta/dittorules-py) with the same name takes the same rules and
-gives the same answers: same failures, same messages, same order.
+Laravel-style validation rules for JavaScript and TypeScript. The rules are easy to write in YAML, but the package does not read YAML: it takes a plain
+object. The [Python package](https://github.com/dmalta/dittorules-py) with the same name takes the same rules and gives the same answers: same failures,
+same messages, same order.
 
 ```sh
 npm install dittorules
@@ -184,5 +185,5 @@ new Validator(schema, {
 
 ## Credits and license
 
-MIT for our own code. This package is a port of Laravel's validation, with parts from other open source projects. [NOTICE](NOTICE) lists
+MIT for our own code. This package is a port of Laravel's validation, with parts from other open source projects. [NOTICE](https://github.com/dmalta/dittorules-js/blob/main/NOTICE) lists
 them with their licenses (MIT, BSD 3-Clause and Unicode). It is not affiliated with Laravel or endorsed by it.
