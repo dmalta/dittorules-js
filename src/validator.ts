@@ -1,0 +1,330 @@
+import { prepare, setKey } from './data.ts'
+import type { Database, Query } from './database.ts'
+import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
+import { idOf, lookup, matches, nameOf, resolve, wildcardKeys, type Path, type Pattern } from './paths.ts'
+import type { Field } from './rules.ts'
+import { compileSchema, type CompiledRule, type CustomRule, type RuleSet, type Schema, type SchemaSource } from './schema.ts'
+import { child, count, hasKey, isBlank, isContainer, isNumeric, numericParts, removeKey, type Container, type Value } from './values.ts'
+
+export interface ValidatorOptions {
+  /** Your own rules, by name. */
+  rules?: Record<string, CustomRule>
+  /** Your own texts, by locale. They add to the built-in ones. */
+  catalogs?: Record<string, Catalog>
+  /** Makes a label for fields without one. It gets the full name, such as `items.0.unit_price`. */
+  formatLabel?: FormatLabel
+}
+
+export interface ValidateOptions {
+  /** Language of the messages. Default: the locale of the schema. */
+  locale?: string
+  /** Needed for `unique` and `exists`. */
+  database?: Database
+  /** The time for dates such as `today`. Default: the current time. */
+  now?: Date
+}
+
+export interface Failure {
+  field: string
+  rule: string
+  params: string[]
+  message: string
+}
+
+export type Result = {
+  /** Messages by field, in the order of the rules. */
+  errors: Record<string, string[]>
+  /** Every rule that failed, in order. */
+  failures: Failure[]
+} & ({ valid: true; validated: Container } | { valid: false; validated: null })
+
+/** A set of rules, ready to run. Build it once and use it for many inputs. It never changes. */
+export class Validator {
+  private readonly schema: Schema
+  private readonly texts: Texts
+
+  constructor(schema: SchemaSource, options: ValidatorOptions = {}) {
+    this.schema = compileSchema(schema, options.rules ?? {})
+    this.texts = new Texts(this.schema.locale, this.schema.texts, options.catalogs ?? {}, options.formatLabel)
+  }
+
+  validate(data: unknown, options: ValidateOptions = {}): Result {
+    const { run, database } = this.start(data, options)
+    const steps = run.steps()
+    let step = steps.next()
+    while (!step.done) {
+      const answer = database!.count(step.value)
+      if (!Number.isInteger(answer)) throw new TypeError('The database adapter did not return a number. If it returns a promise, use validateAsync')
+      step = steps.next(answer as number)
+    }
+    return step.value
+  }
+
+  /** The same as `validate`, for database adapters that return a promise. */
+  async validateAsync(data: unknown, options: ValidateOptions = {}): Promise<Result> {
+    const { run, database } = this.start(data, options)
+    const steps = run.steps()
+    let step = steps.next()
+    while (!step.done) {
+      const answer = await database!.count(step.value)
+      if (!Number.isInteger(answer)) throw new TypeError('The database adapter did not return a number')
+      step = steps.next(answer)
+    }
+    return step.value
+  }
+
+  private start(data: unknown, { locale, database, now }: ValidateOptions): { run: Run; database: Database | undefined } {
+    if (this.schema.usesDatabase && !database) throw new TypeError('These rules use "unique" or "exists", so pass a database')
+    const seconds = Math.floor((now?.getTime() ?? Date.now()) / 1000)
+    if (Number.isNaN(seconds)) throw new TypeError('now is not a valid date')
+    return { run: new Run(this.schema, prepare(data, this.schema.cleaning), new Writer(this.texts, locale), seconds), database }
+  }
+}
+
+/** One field of the input with its rules. */
+class RunningField implements Field {
+  readonly path: Path
+  readonly name: string
+  readonly run: Run
+  pattern: Pattern
+  rules: RuleSet
+  present = false
+  value: Value = null
+
+  constructor(run: Run, path: Path, pattern: Pattern, rules: RuleSet) {
+    this.run = run
+    this.path = path
+    this.name = nameOf(path)
+    this.pattern = pattern
+    this.rules = rules
+  }
+
+  get data(): Value {
+    return this.run.data
+  }
+
+  get now(): number {
+    return this.run.now
+  }
+
+  read(): void {
+    const value = lookup(this.run.data, this.path)
+    this.present = value !== undefined
+    this.value = value ?? null
+  }
+
+  get(field: Pattern): Value | undefined {
+    return lookup(this.run.data, this.pathOf(field))
+  }
+
+  rulesOf(field: Pattern): RuleSet | undefined {
+    return this.run.fields.get(idOf(this.pathOf(field)))?.rules
+  }
+
+  once<T>(key: string, build: () => T): T {
+    const { cache } = this.run
+    if (!cache.has(key)) cache.set(key, build())
+    return cache.get(key) as T
+  }
+
+  pathOf(field: Pattern): Path {
+    return resolve(field, wildcardKeys(this.pattern, this.path))
+  }
+}
+
+/** A list that lost elements, because `exclude` removed them. The others keep their positions, as in PHP. */
+class ListWithGaps {
+  [key: string]: Value
+}
+
+class Run {
+  data: Container
+  readonly now: number
+  readonly fields = new Map<string, RunningField>()
+  readonly cache = new Map<string, unknown>()
+  private readonly writer: Writer
+  private readonly failures: Failure[] = []
+  private readonly excluded = new Set<string>()
+  private readonly listsWithGaps: Path[] = []
+
+  constructor(schema: Schema, data: Container, writer: Writer, now: number) {
+    this.data = data
+    this.writer = writer
+    this.now = now
+    this.expand(schema)
+  }
+
+  /**
+   * Finds the fields that each name in the rules stands for, in Laravel's order: first names without `*`, then the
+   * places found for names with `*`. Rules add up when a field is found twice, but a full name that comes after the `*`
+   * replaces what was there.
+   */
+  private expand({ entries }: Schema): void {
+    const add = (path: Path, pattern: Pattern, rules: RuleSet): void => {
+      this.fields.set(idOf(path), new RunningField(this, path, pattern, rules))
+    }
+    for (const { pattern, rules } of entries) if (!pattern.includes(null)) add(pattern as Path, pattern, rules)
+    for (const { pattern, rules } of entries) {
+      if (!pattern.includes(null)) {
+        this.fields.get(idOf(pattern as Path))!.rules = rules
+        continue
+      }
+      let found = matches(this.data, pattern)
+      if (pattern.at(-1) === null) {
+        const isFilled = ({ value }: { value: Value | undefined }): boolean => isContainer(value) && count(value) > 0
+        found = [...found.filter((match) => !isFilled(match)), ...found.filter(isFilled)]
+      }
+      for (const { path } of found) {
+        const known = this.fields.get(idOf(path))
+        if (!known) add(path, pattern, rules)
+        else {
+          known.rules = known.rules.mergedWith(rules)
+          if (!known.pattern.includes(null)) known.pattern = pattern
+        }
+      }
+    }
+  }
+
+  /** Runs all rules. It stops at each question for the database and goes on with the answer. */
+  *steps(): Generator<Query, Result, number> {
+    const fields = [...this.fields.values()]
+    for (const field of fields) {
+      if (this.isExcluded(field.path)) {
+        this.remove(field)
+        continue
+      }
+      field.read()
+      for (const rule of field.rules.compiled) {
+        if (!this.applies(rule, field)) continue
+        let passes = rule.check(field.value, field)
+        if (typeof passes === 'object') passes = passes.passes(yield passes.query)
+        if (passes) continue
+        if (rule.definition.excludes) {
+          this.excluded.add(idOf(field.path))
+          break
+        }
+        this.fail(field, rule)
+        if (field.rules.bail || rule.definition.implicit) break
+      }
+    }
+    for (const field of fields) if (this.isExcluded(field.path)) this.remove(field)
+
+    const { failures } = this
+    const errors = this.errors()
+    if (failures.length > 0) return { valid: false, errors, failures, validated: null }
+    return { valid: true, errors, failures, validated: this.validated() }
+  }
+
+  private applies({ name, definition }: CompiledRule, field: RunningField): boolean {
+    if (definition.excludes) return true
+    const { present, value, rules } = field
+    if (!present && rules.sometimes) return false
+    if (definition.implicit) return true
+    if (!present || (typeof value === 'string' && isBlank(value))) return false
+    if (value === null && rules.nullable) return false
+    return !((name === 'unique' || name === 'exists') && this.failures.at(-1)?.field === field.name)
+  }
+
+  private isExcluded(path: Path): boolean {
+    return this.excluded.size > 0 && path.some((_, i) => this.excluded.has(idOf(path.slice(0, i + 1))))
+  }
+
+  private remove(field: RunningField): void {
+    this.fields.delete(idOf(field.path))
+    const parents = field.path.slice(0, -1)
+    const key = field.path.at(-1)!
+    let parent = lookup(this.data, parents)
+    if (parent === undefined || !isContainer(parent) || !hasKey(parent, key)) return
+    if (Array.isArray(parent)) {
+      parent = Object.assign(new ListWithGaps(), parent) as Container
+      this.replace(parents, parent)
+      this.listsWithGaps.push(parents)
+    }
+    removeKey(parent, key)
+  }
+
+  private replace(path: Path, value: Container): void {
+    if (path.length === 0) this.data = value
+    else setKey(lookup(this.data, path.slice(0, -1)) as Container, path.at(-1)!, value)
+  }
+
+  private fail(field: RunningField, rule: CompiledRule): void {
+    const { name, definition, others } = rule
+    // Differs from Laravel: only names of fields get the position in place of `*`. Other parameters may contain a real `*`.
+    const params = rule.params.map((param, i) => (i < definition.fields && /[\\*]/.test(param) ? nameOf(field.pathOf(others[i]!)) : param))
+    const words = definition.words(params, this.writer, field, others)
+    let variant: string | undefined
+    if (definition.variants === 'date') variant = others.length > 0 ? 'field' : 'date'
+    else if (definition.variants === 'size') variant = sizeVariant(field, rule)
+    else if (definition.variants === 'list') variant = isContainer(field.value) ? 'entries' : 'type'
+    const limit = words.value ?? params.at(-1)
+    const amount = typeof limit === 'string' ? numericParts(limit)?.float ?? NaN : NaN
+    const message = this.writer.message(field, name, variant, words, amount, rule.message)
+    this.failures.push({ field: field.name, rule: name, params, message })
+  }
+
+  private errors(): Record<string, string[]> {
+    const errors = new Map<string, Set<string>>()
+    for (const { field, message } of this.failures) {
+      if (!errors.has(field)) errors.set(field, new Set())
+      errors.get(field)!.add(message)
+    }
+    const grouped = {}
+    for (const [field, messages] of errors) setKey(grouped, field, [...messages])
+    return grouped
+  }
+
+  /**
+   * The values of all fields with rules. A list keeps the positions of its elements.
+   * Differs from Laravel: there a list with gaps becomes a map.
+   */
+  private validated(): Container {
+    for (const path of this.listsWithGaps) {
+      const list: Value[] = []
+      const gaps = lookup(this.data, path)
+      if (gaps === undefined) continue // The list was excluded too.
+      for (const [key, item] of Object.entries(gaps as Record<string, Value>)) {
+        while (list.length < Number(key)) list.push(null)
+        list.push(item)
+      }
+      this.replace(path, list)
+    }
+
+    const parents = new Set<string>()
+    for (const { path } of this.fields.values()) for (let end = 1; end < path.length; end++) parents.add(idOf(path.slice(0, end)))
+    const result = emptyLike(this.data) as Container
+    for (const [id, { path, rules }] of this.fields) {
+      const value = lookup(this.data, path)
+      if (value === undefined || (value !== null && rules.isParent && parents.has(id))) continue
+      let source: Value = this.data
+      let target = result
+      path.forEach((key, i) => {
+        const original = child(source as Container, key)
+        if (i === path.length - 1) put(target, key, value, source)
+        else if (!hasKey(target, key)) put(target, key, emptyLike(original), source)
+        target = child(target, key) as Container
+        source = original
+      })
+    }
+    return result
+  }
+}
+
+function put(target: Container, key: string, value: Value, source: Value): void {
+  if (Array.isArray(target)) {
+    while (target.length < Number(key)) target.push(emptyLike((source as Value[])[target.length]!))
+    target[Number(key)] = value
+  } else setKey(target, key, value)
+}
+
+function emptyLike(value: Value): Value {
+  if (Array.isArray(value)) return []
+  return isContainer(value) ? {} : null
+}
+
+/** Which text a size message needs. A number counts as one when the rules say so, or when `gt` and similar compare it. */
+function sizeVariant({ rules, value }: RunningField, { definition }: CompiledRule): string {
+  if (rules.numeric || (definition.fields > 0 && isNumeric(value))) return 'numeric'
+  // Differs from Laravel: a list without a type rule also gets the text for lists, not the one about characters.
+  return rules.array || rules.list || isContainer(value) ? 'array' : 'string'
+}

@@ -1,0 +1,188 @@
+# Ditto Rules
+
+Laravel-style validation rules in YAML, for JavaScript and TypeScript. The [Python package](https://github.com/dmalta/dittorules-py) with the same name takes the same rules and
+gives the same answers: same failures, same messages, same order.
+
+```sh
+npm install dittorules
+```
+
+Not on npm yet. Needs Node 22.18 or newer. It has no dependencies.
+
+## Rules in YAML
+
+```yaml
+rules:
+  email: required|email|max:255|unique:users,email
+  type: required|in:person,company
+  vat: required_if:type,company|nullable|string|max:20
+  code:
+    - required
+    - regex:/^(A|B)\d{3}$/        # a list, because the pattern contains |
+  items: required|array|min:1
+  items.*.qty: required|integer|between:1,99
+  items.*.city:
+    - [in, "São Paulo, SP", Rio]  # the rule name, then one parameter per item
+
+messages:
+  email.unique: We already have an account for :input.
+  items.*.qty:
+    required: How many do you need on line :position?
+
+attributes:
+  vat: VAT number
+
+values:
+  type:
+    company: a company
+
+locales:
+  pt-BR:
+    attributes: { vat: CNPJ }
+```
+
+The names, parameters and meaning are those of [Laravel's validation rules](https://laravel.com/docs/validation#available-validation-rules).
+Rules about files, and rules that need a Laravel app or the network, are not included. A mistake in the rules, such as an unknown
+name, gives a `SchemaError` when they load.
+
+### Loading the file
+
+The package does not read files. It takes the plain object that a YAML or JSON library gives, so use the library that your app already has:
+
+```ts
+import { readFileSync } from 'node:fs'
+import { parse } from 'yaml'
+
+const schema = parse(readFileSync('signup.yaml', 'utf8'), { schema: 'failsafe' })
+```
+
+YAML libraries do not agree about values without quotes: `no` can be text or false, `12:30` can be text or 750, and `2026-01-01` can be text
+or a date. The option above keeps every value as text, so the same file means the same in both languages. Without it, put quotes around such
+values. Numbers in lists, such as `[in, 1, 2]`, work in both ways. Other types that should be text give a `SchemaError`.
+
+Also put quotes around text that starts with a special character such as `*` or `[`, or that contains `: ` or ` #`. Without quotes, YAML
+drops everything after ` #` as a comment.
+
+## Use
+
+```ts
+import { Validator } from 'dittorules'
+
+const signup = new Validator(schema)   // once, when the app starts
+
+const result = signup.validate(data, { locale: 'pt-BR', database })
+result.valid       // true or false
+result.errors      // { 'items.0.qty': ['...'] }
+result.failures    // [{ field, rule, params, message }], in order
+result.validated   // only the fields that have rules, or null when not valid
+```
+
+A validator never changes, so all requests can share it. `data` is what
+`JSON.parse` can return. Anything else, such as a `Date`, gives a `DataError`. `now` sets the time for rules such as `after:today`.
+All dates without an offset are in UTC.
+
+### Text is cleaned first
+
+As in a Laravel app, text is trimmed and empty text becomes null before the rules run. So an optional field needs `nullable`.
+`validated` has the cleaned values. The fields `password`, `password_confirmation` and `current_password` are not trimmed.
+
+```yaml
+clean: { except: [pin, "secrets.*"] }   # do not trim these
+# clean: false                          # or change nothing at all
+```
+
+## Your own rules
+
+```ts
+import type { CustomRule } from 'dittorules'
+
+const rules: Record<string, CustomRule> = {
+  even: (value) => Number(value) % 2 === 0,
+  after_field: {
+    check: (value, params, { get }) => String(value) > String(get(params[0]!) ?? ''),
+    message: 'The :attribute must come after :values.',
+    implicit: false,   // true: also run when the field is missing or empty
+  },
+}
+new Validator({ rules: { qty: 'even', end: 'after_field:start' } }, { rules })
+```
+
+Rules get the value as it is in the data, so check its type first. They must return `true` or `false`, not a promise. To look something up first, do it before and put the answer in the data.
+
+## Databases
+
+`unique` and `exists` ask an adapter. It gets a description of the question and returns a number, or a promise with
+`validateAsync`. `MemoryDatabase` answers from lists of rows, for tests.
+
+```ts
+import { DatabaseSync } from 'node:sqlite'
+import type { Database, Query } from 'dittorules'
+
+const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
+const OPERATORS = { '=': '= ?', '!=': '<> ?', null: 'is null', not_null: 'is not null' }
+
+export class SqliteDatabase implements Database {
+  private readonly connection = new DatabaseSync(':memory:')
+
+  count({ table, column, values, distinct, exclude, conditions }: Query): number {
+    const binds: string[] = []
+    const compare = (name: string, operator: keyof typeof OPERATORS, value: string | null) => {
+      if (value !== null) binds.push(value)
+      return `${quote(name)} ${OPERATORS[operator]}`
+    }
+    const where = [
+      `(${values.map((value) => compare(column, value === null ? 'null' : '=', value)).join(' or ')})`,
+      ...(exclude ? [compare(exclude.column, '!=', exclude.value)] : []),
+      ...conditions.map(({ column, operator, value }) => compare(column, operator, value)),
+    ]
+    const what = distinct ? `distinct ${quote(column)}` : '*'
+    const row = this.connection.prepare(`select count(${what}) as n from ${quote(table)} where ${where.join(' and ')}`).get(...binds)
+    return row!.n as number
+  }
+
+  run(sql: string): void {
+    this.connection.exec(sql)
+  }
+}
+```
+
+Bind the values and quote the names, as here. Names of tables and columns come only from the rules, never from the data.
+In `unique:users,email,[id]` the ID comes from the data, so use it only with an ID that you checked.
+
+Each element of `ids.*` with `exists` is one question. `ids` with `array|exists:users,id` is one question for the whole list.
+
+## Messages and languages
+
+English (`en`) and Brazilian Portuguese (`pt-BR`) are built in. The search goes from the language you ask for, to others of the same
+language, to the `locale` of the rules file, to English. In each language, texts in the rules file win over catalogs, and
+`field.rule` wins over `rule`, which wins over `field`.
+
+| Placeholder | Meaning |
+| --- | --- |
+| `:attribute`, `:input` | Label and value of the field. `:Attribute` and `:ATTRIBUTE` change the case |
+| `:min`, `:max`, `:size`, `:other`, `:value`, `:values`, `:date`, `:format`, `:digits`, `:decimal` | Parameters of the rule, as in Laravel |
+| `:unexpected` | Entries that `array:a,b` and `array_keys` do not allow |
+| `:index`, `:position` | Place in a list, from 0 and from 1. `:second-position` is for lists in lists |
+
+A message can be one text, a list of plural forms, or a map with a text per kind of value. The kinds are `string`, `numeric` and `array`
+for sizes, `date` and `field` for what a date is compared with, and `type` and `entries` for `array`:
+
+```yaml
+messages:
+  min:
+    string: [":Attribute needs :min character.", ":Attribute needs :min characters."]
+    numeric: ":Attribute must be :min or more."
+    array: [":Attribute needs :min item.", ":Attribute needs :min items."]
+```
+
+```ts
+new Validator(schema, {
+  catalogs: { fr: { messages: { required: 'Le champ :attribute est obligatoire.' } } },
+  formatLabel: (field) => field,   // default: the last part in plain words, so items.0.unit_price gives "unit price"
+})
+```
+
+## Credits and license
+
+MIT for our own code. This package is a port of Laravel's validation, with parts from other open source projects. [NOTICE](NOTICE) lists
+them with their licenses (MIT, BSD 3-Clause and Unicode). It is not affiliated with Laravel or endorsed by it.

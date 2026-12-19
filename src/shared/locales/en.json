@@ -1,0 +1,213 @@
+{
+  "messages": {
+    "invalid": "The :attribute is not valid. Please check it and try again.",
+    "accepted": "Please accept the :attribute.",
+    "accepted_if": "Please accept the :attribute when the :other is :value.",
+    "after": {
+      "date": "The :attribute must be after :date.",
+      "field": "The :attribute must be after the :date."
+    },
+    "after_or_equal": {
+      "date": "The :attribute must be :date or later.",
+      "field": "The :attribute must be the same as the :date or later."
+    },
+    "alpha": "The :attribute can only contain letters.",
+    "alpha_dash": "The :attribute can only contain letters, numbers, hyphens and underscores.",
+    "alpha_num": "The :attribute can only contain letters and numbers, with no spaces or symbols.",
+    "array": {
+      "type": "The :attribute must be a list.",
+      "entries": "The :attribute can only have these entries: :values. Please remove: :unexpected."
+    },
+    "array_keys": "The :attribute can only have these entries: :values. Please remove: :unexpected.",
+    "ascii": "The :attribute can only contain plain English letters, numbers and symbols.",
+    "base64": "The :attribute is not valid Base64 text. Please copy and paste it again.",
+    "before": {
+      "date": "The :attribute must be before :date.",
+      "field": "The :attribute must be before the :date."
+    },
+    "before_or_equal": {
+      "date": "The :attribute must be :date or earlier.",
+      "field": "The :attribute must be the same as the :date or earlier."
+    },
+    "between": {
+      "numeric": "The :attribute must be between :min and :max.",
+      "string": [
+        "The :attribute must be between :min and :max character long.",
+        "The :attribute must be between :min and :max characters long."
+      ],
+      "array": [
+        "The :attribute must have between :min and :max item.",
+        "The :attribute must have between :min and :max items."
+      ]
+    },
+    "boolean": "Please choose yes or no for the :attribute.",
+    "confirmed": "The two :attribute entries do not match. Please type them again.",
+    "contains": "The :attribute must include all of these: :values.",
+    "date": "Please enter a real date for the :attribute, such as 2026-12-31.",
+    "date_equals": {
+      "date": "The :attribute must be :date.",
+      "field": "The :attribute must be the same date as the :date."
+    },
+    "date_format": "Please enter the :attribute in this format: :format.",
+    "decimal": "The :attribute must have this number of decimal places: :decimal.",
+    "declined": "The :attribute must be declined.",
+    "declined_if": "The :attribute must be declined when the :other is :value.",
+    "different": "The :attribute and the :other must be different.",
+    "digits": [
+      "The :attribute must be exactly :digits digit, with no spaces or symbols.",
+      "The :attribute must be exactly :digits digits, with no spaces or symbols."
+    ],
+    "digits_between": "The :attribute must be :min to :max digits, with no spaces or symbols.",
+    "distinct": "The :attribute appears more than once. Please make each one different.",
+    "doesnt_contain": "The :attribute must not include any of these: :values.",
+    "doesnt_end_with": "The :attribute must not end with any of these: :values.",
+    "doesnt_start_with": "The :attribute must not start with any of these: :values.",
+    "email": "Please enter a full :attribute, such as name@example.com.",
+    "ends_with": "The :attribute must end with one of these: :values.",
+    "exists": "We could not find that :attribute. Please check it and try again.",
+    "filled": "Please fill in the :attribute, or leave it out.",
+    "gt": {
+      "numeric": "The :attribute must be more than :value.",
+      "string": [
+        "The :attribute must be longer than :value character.",
+        "The :attribute must be longer than :value characters."
+      ],
+      "array": [
+        "The :attribute must have more than :value item.",
+        "The :attribute must have more than :value items."
+      ]
+    },
+    "gte": {
+      "numeric": "The :attribute must be :value or more.",
+      "string": [
+        "The :attribute must be at least :value character long.",
+        "The :attribute must be at least :value characters long."
+      ],
+      "array": [
+        "The :attribute must have at least :value item.",
+        "The :attribute must have at least :value items."
+      ]
+    },
+    "hex_color": "Please enter a color code for the :attribute, such as #1a2b3c.",
+    "in": "Please choose one of these for the :attribute: :values.",
+    "in_array": "The :attribute must be one of the values in the :other.",
+    "in_array_keys": "The :attribute must have at least one of these entries: :values.",
+    "integer": "The :attribute must be a whole number, such as 12.",
+    "ip": "Please enter a valid IP address for the :attribute, such as 192.168.0.1.",
+    "ipv4": "Please enter a valid IPv4 address for the :attribute, such as 192.168.0.1.",
+    "ipv6": "Please enter a valid IPv6 address for the :attribute, such as 2001:db8::1.",
+    "json": "The :attribute is not valid JSON. Please check for missing quotes, commas or brackets.",
+    "list": "The :attribute must be a list.",
+    "lowercase": "Please write the :attribute in lowercase letters.",
+    "lt": {
+      "numeric": "The :attribute must be less than :value.",
+      "string": [
+        "The :attribute must be shorter than :value character.",
+        "The :attribute must be shorter than :value characters."
+      ],
+      "array": [
+        "The :attribute must have fewer than :value item.",
+        "The :attribute must have fewer than :value items."
+      ]
+    },
+    "lte": {
+      "numeric": "The :attribute must be :value or less.",
+      "string": [
+        "The :attribute must be :value character or fewer.",
+        "The :attribute must be :value characters or fewer."
+      ],
+      "array": [
+        "The :attribute can have at most :value item.",
+        "The :attribute can have at most :value items."
+      ]
+    },
+    "mac_address": "Please enter a valid MAC address for the :attribute, such as 00:1A:2B:3C:4D:5E.",
+    "max": {
+      "numeric": "The :attribute must be :max or less.",
+      "string": [
+        "The :attribute must be :max character or fewer.",
+        "The :attribute must be :max characters or fewer."
+      ],
+      "array": [
+        "The :attribute can have at most :max item.",
+        "The :attribute can have at most :max items."
+      ]
+    },
+    "max_digits": [
+      "The :attribute can have at most :max digit, with no spaces or symbols.",
+      "The :attribute can have at most :max digits, with no spaces or symbols."
+    ],
+    "min": {
+      "numeric": "The :attribute must be :min or more.",
+      "string": [
+        "The :attribute must be at least :min character long.",
+        "The :attribute must be at least :min characters long."
+      ],
+      "array": [
+        "The :attribute must have at least :min item.",
+        "The :attribute must have at least :min items."
+      ]
+    },
+    "min_digits": [
+      "The :attribute must have at least :min digit, with no spaces or symbols.",
+      "The :attribute must have at least :min digits, with no spaces or symbols."
+    ],
+    "missing": "Please leave out the :attribute.",
+    "missing_if": "Please leave out the :attribute when the :other is :value.",
+    "missing_unless": "Please leave out the :attribute unless the :other is :value.",
+    "missing_with": "Please leave out the :attribute when you send any of these: :values.",
+    "missing_with_all": "Please leave out the :attribute when you send all of these: :values.",
+    "multiple_of": "The :attribute must be a multiple of :value.",
+    "not_in": "That :attribute is not available. Please choose a different one.",
+    "not_regex": "The :attribute is not in the right format. Please check it and try again.",
+    "numeric": "The :attribute must be a number, such as 12 or 12.5.",
+    "present": "The :attribute is missing from the form. Please reload the page and try again.",
+    "present_if": "The :attribute must be in the form when the :other is :value.",
+    "present_unless": "The :attribute must be in the form unless the :other is :value.",
+    "present_with": "The :attribute must be in the form when any of these is there: :values.",
+    "present_with_all": "The :attribute must be in the form when all of these are there: :values.",
+    "prohibited": "Please leave the :attribute empty.",
+    "prohibited_if": "Please leave the :attribute empty when the :other is :value.",
+    "prohibited_if_accepted": "Please leave the :attribute empty when you accept the :other.",
+    "prohibited_if_declined": "Please leave the :attribute empty when you decline the :other.",
+    "prohibited_unless": "Please leave the :attribute empty unless the :other is one of these: :values.",
+    "prohibits": "When you fill in the :attribute, please leave this empty: :other.",
+    "regex": "The :attribute is not in the right format. Please check it and try again.",
+    "required": "Please fill in the :attribute.",
+    "required_array_keys": "The :attribute must have these entries: :values.",
+    "required_if": "Please fill in the :attribute when the :other is :value.",
+    "required_if_accepted": "Please fill in the :attribute when you accept the :other.",
+    "required_if_declined": "Please fill in the :attribute when you decline the :other.",
+    "required_unless": "Please fill in the :attribute unless the :other is one of these: :values.",
+    "required_with": "Please fill in the :attribute when you fill in any of these: :values.",
+    "required_with_all": "Please fill in the :attribute when you fill in all of these: :values.",
+    "required_without": "Please fill in the :attribute when any of these is empty: :values.",
+    "required_without_all": "Please fill in at least one of these: :attribute / :values.",
+    "same": "The :attribute and the :other must match.",
+    "size": {
+      "numeric": "The :attribute must be exactly :size.",
+      "string": [
+        "The :attribute must be exactly :size character long.",
+        "The :attribute must be exactly :size characters long."
+      ],
+      "array": [
+        "The :attribute must have exactly :size item.",
+        "The :attribute must have exactly :size items."
+      ]
+    },
+    "starts_with": "The :attribute must start with one of these: :values.",
+    "string": "The :attribute must be text.",
+    "timezone": "Please enter a valid time zone for the :attribute, written as Region/City.",
+    "ulid": "The :attribute is not a valid ID. Please copy and paste the whole ID again.",
+    "unique": "That :attribute is already in use. Please choose a different one.",
+    "uppercase": "Please write the :attribute in uppercase letters.",
+    "url": "Please enter the full web address for the :attribute, including the part before ://.",
+    "uuid": "The :attribute is not a valid ID. Please copy and paste the whole ID again."
+  },
+  "words": {
+    "true": "yes",
+    "false": "no",
+    "empty": "empty",
+    "list": "a list"
+  }
+}

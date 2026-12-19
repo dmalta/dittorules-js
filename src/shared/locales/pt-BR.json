@@ -1,0 +1,213 @@
+{
+  "messages": {
+    "invalid": "O valor de :attribute não é válido. Confira e tente de novo.",
+    "accepted": "É preciso aceitar: :attribute.",
+    "accepted_if": "É preciso aceitar :attribute quando :other for :value.",
+    "after": {
+      "date": "A data em :attribute deve ser depois de :date.",
+      "field": "A data em :attribute deve ser depois da data em :date."
+    },
+    "after_or_equal": {
+      "date": "A data em :attribute deve ser :date ou depois.",
+      "field": "A data em :attribute deve ser igual à data em :date ou depois."
+    },
+    "alpha": "Use somente letras em :attribute.",
+    "alpha_dash": "Use somente letras, números, hifens e sublinhados em :attribute.",
+    "alpha_num": "Use somente letras e números em :attribute, sem espaços nem símbolos.",
+    "array": {
+      "type": "O valor de :attribute deve ser uma lista.",
+      "entries": "Em :attribute só pode haver estes itens: :values. Remova: :unexpected."
+    },
+    "array_keys": "Em :attribute só pode haver estes itens: :values. Remova: :unexpected.",
+    "ascii": "Use somente letras sem acento, números e símbolos comuns em :attribute.",
+    "base64": "O texto de :attribute não é um Base64 válido. Copie e cole de novo.",
+    "before": {
+      "date": "A data em :attribute deve ser antes de :date.",
+      "field": "A data em :attribute deve ser antes da data em :date."
+    },
+    "before_or_equal": {
+      "date": "A data em :attribute deve ser :date ou antes.",
+      "field": "A data em :attribute deve ser igual à data em :date ou antes."
+    },
+    "between": {
+      "numeric": "O valor de :attribute deve ficar entre :min e :max.",
+      "string": [
+        "O texto de :attribute deve ter entre :min e :max caractere.",
+        "O texto de :attribute deve ter entre :min e :max caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter entre :min e :max item.",
+        "A lista :attribute deve ter entre :min e :max itens."
+      ]
+    },
+    "boolean": "Escolha sim ou não em :attribute.",
+    "confirmed": "Os dois valores de :attribute não são iguais. Digite de novo.",
+    "contains": "Em :attribute é preciso incluir todos estes: :values.",
+    "date": "Informe uma data real em :attribute, como 2026-12-31.",
+    "date_equals": {
+      "date": "A data em :attribute deve ser :date.",
+      "field": "A data em :attribute deve ser igual à data em :date."
+    },
+    "date_format": "Preencha :attribute neste formato: :format.",
+    "decimal": "O número em :attribute deve ter esta quantidade de casas decimais: :decimal.",
+    "declined": "É preciso recusar: :attribute.",
+    "declined_if": "É preciso recusar :attribute quando :other for :value.",
+    "different": "Os valores de :attribute e :other devem ser diferentes.",
+    "digits": [
+      "O valor de :attribute deve ter exatamente :digits dígito, sem espaços nem símbolos.",
+      "O valor de :attribute deve ter exatamente :digits dígitos, sem espaços nem símbolos."
+    ],
+    "digits_between": "O valor de :attribute deve ter de :min a :max dígitos, sem espaços nem símbolos.",
+    "distinct": "O valor de :attribute aparece mais de uma vez. Use valores diferentes.",
+    "doesnt_contain": "Em :attribute não pode haver nenhum destes: :values.",
+    "doesnt_end_with": "O valor de :attribute não pode terminar com: :values.",
+    "doesnt_start_with": "O valor de :attribute não pode começar com: :values.",
+    "email": "Informe o endereço completo em :attribute, como nome@exemplo.com.",
+    "ends_with": "O valor de :attribute deve terminar com um destes: :values.",
+    "exists": "Não encontramos o valor de :attribute. Confira e tente de novo.",
+    "filled": "Preencha :attribute ou não envie esse campo.",
+    "gt": {
+      "numeric": "O valor de :attribute deve ser maior que :value.",
+      "string": [
+        "O texto de :attribute deve ter mais de :value caractere.",
+        "O texto de :attribute deve ter mais de :value caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter mais de :value item.",
+        "A lista :attribute deve ter mais de :value itens."
+      ]
+    },
+    "gte": {
+      "numeric": "O valor de :attribute deve ser :value ou mais.",
+      "string": [
+        "O texto de :attribute deve ter pelo menos :value caractere.",
+        "O texto de :attribute deve ter pelo menos :value caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter pelo menos :value item.",
+        "A lista :attribute deve ter pelo menos :value itens."
+      ]
+    },
+    "hex_color": "Informe um código de cor em :attribute, como #1a2b3c.",
+    "in": "Escolha um destes em :attribute: :values.",
+    "in_array": "O valor de :attribute deve ser um dos valores em :other.",
+    "in_array_keys": "Em :attribute deve haver pelo menos um destes itens: :values.",
+    "integer": "Informe um número inteiro em :attribute, como 12.",
+    "ip": "Informe um endereço IP válido em :attribute, como 192.168.0.1.",
+    "ipv4": "Informe um endereço IPv4 válido em :attribute, como 192.168.0.1.",
+    "ipv6": "Informe um endereço IPv6 válido em :attribute, como 2001:db8::1.",
+    "json": "O texto de :attribute não é um JSON válido. Veja se faltam aspas, vírgulas ou colchetes.",
+    "list": "O valor de :attribute deve ser uma lista.",
+    "lowercase": "Escreva :attribute em letras minúsculas.",
+    "lt": {
+      "numeric": "O valor de :attribute deve ser menor que :value.",
+      "string": [
+        "O texto de :attribute deve ter menos de :value caractere.",
+        "O texto de :attribute deve ter menos de :value caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter menos de :value item.",
+        "A lista :attribute deve ter menos de :value itens."
+      ]
+    },
+    "lte": {
+      "numeric": "O valor de :attribute deve ser :value ou menos.",
+      "string": [
+        "O texto de :attribute pode ter no máximo :value caractere.",
+        "O texto de :attribute pode ter no máximo :value caracteres."
+      ],
+      "array": [
+        "A lista :attribute pode ter no máximo :value item.",
+        "A lista :attribute pode ter no máximo :value itens."
+      ]
+    },
+    "mac_address": "Informe um endereço MAC válido em :attribute, como 00:1A:2B:3C:4D:5E.",
+    "max": {
+      "numeric": "O valor de :attribute deve ser :max ou menos.",
+      "string": [
+        "O texto de :attribute pode ter no máximo :max caractere.",
+        "O texto de :attribute pode ter no máximo :max caracteres."
+      ],
+      "array": [
+        "A lista :attribute pode ter no máximo :max item.",
+        "A lista :attribute pode ter no máximo :max itens."
+      ]
+    },
+    "max_digits": [
+      "O valor de :attribute pode ter no máximo :max dígito, sem espaços nem símbolos.",
+      "O valor de :attribute pode ter no máximo :max dígitos, sem espaços nem símbolos."
+    ],
+    "min": {
+      "numeric": "O valor de :attribute deve ser :min ou mais.",
+      "string": [
+        "O texto de :attribute deve ter pelo menos :min caractere.",
+        "O texto de :attribute deve ter pelo menos :min caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter pelo menos :min item.",
+        "A lista :attribute deve ter pelo menos :min itens."
+      ]
+    },
+    "min_digits": [
+      "O valor de :attribute deve ter pelo menos :min dígito, sem espaços nem símbolos.",
+      "O valor de :attribute deve ter pelo menos :min dígitos, sem espaços nem símbolos."
+    ],
+    "missing": "Não envie o campo :attribute.",
+    "missing_if": "Não envie o campo :attribute quando :other for :value.",
+    "missing_unless": "Só envie o campo :attribute quando :other for :value.",
+    "missing_with": "Não envie o campo :attribute junto com nenhum destes: :values.",
+    "missing_with_all": "Não envie o campo :attribute junto com todos estes: :values.",
+    "multiple_of": "O valor de :attribute deve ser um múltiplo de :value.",
+    "not_in": "O valor de :attribute não está disponível. Escolha outro.",
+    "not_regex": "O valor de :attribute não está no formato certo. Confira e tente de novo.",
+    "numeric": "Informe um número em :attribute, como 12 ou 12.5.",
+    "present": "O campo :attribute não veio no formulário. Recarregue a página e tente de novo.",
+    "present_if": "O campo :attribute deve vir no formulário quando :other for :value.",
+    "present_unless": "O campo :attribute deve vir no formulário, a menos que :other seja :value.",
+    "present_with": "O campo :attribute deve vir no formulário quando houver algum destes: :values.",
+    "present_with_all": "O campo :attribute deve vir no formulário quando houver todos estes: :values.",
+    "prohibited": "Deixe :attribute em branco.",
+    "prohibited_if": "Deixe :attribute em branco quando :other for :value.",
+    "prohibited_if_accepted": "Deixe :attribute em branco quando aceitar :other.",
+    "prohibited_if_declined": "Deixe :attribute em branco quando recusar :other.",
+    "prohibited_unless": "Deixe :attribute em branco, a menos que :other seja um destes: :values.",
+    "prohibits": "Quando preencher :attribute, deixe em branco: :other.",
+    "regex": "O valor de :attribute não está no formato certo. Confira e tente de novo.",
+    "required": "Preencha :attribute.",
+    "required_array_keys": "Em :attribute deve haver estes itens: :values.",
+    "required_if": "Preencha :attribute quando :other for :value.",
+    "required_if_accepted": "Preencha :attribute quando aceitar :other.",
+    "required_if_declined": "Preencha :attribute quando recusar :other.",
+    "required_unless": "Preencha :attribute, a menos que :other seja um destes: :values.",
+    "required_with": "Preencha :attribute quando preencher algum destes: :values.",
+    "required_with_all": "Preencha :attribute quando preencher todos estes: :values.",
+    "required_without": "Preencha :attribute quando algum destes estiver em branco: :values.",
+    "required_without_all": "Preencha pelo menos um destes: :attribute / :values.",
+    "same": "Os valores de :attribute e :other devem ser iguais.",
+    "size": {
+      "numeric": "O valor de :attribute deve ser exatamente :size.",
+      "string": [
+        "O texto de :attribute deve ter exatamente :size caractere.",
+        "O texto de :attribute deve ter exatamente :size caracteres."
+      ],
+      "array": [
+        "A lista :attribute deve ter exatamente :size item.",
+        "A lista :attribute deve ter exatamente :size itens."
+      ]
+    },
+    "starts_with": "O valor de :attribute deve começar com um destes: :values.",
+    "string": "O valor de :attribute deve ser um texto.",
+    "timezone": "Informe um fuso horário válido em :attribute, escrito como Região/Cidade.",
+    "ulid": "O ID em :attribute não é válido. Copie e cole o ID inteiro de novo.",
+    "unique": "O valor de :attribute já está em uso. Escolha outro.",
+    "uppercase": "Escreva :attribute em letras maiúsculas.",
+    "url": "Informe o endereço completo em :attribute, com a parte antes de ://.",
+    "uuid": "O ID em :attribute não é válido. Copie e cole o ID inteiro de novo."
+  },
+  "words": {
+    "true": "sim",
+    "false": "não",
+    "empty": "vazio",
+    "list": "uma lista"
+  }
+}

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { DataError, MemoryDatabase, SchemaError, Validator, type Query } from '../src/index.ts'
+import { SqliteDatabase } from './sqlite.ts'
+
+test('a schema with everything', () => {
+  const signup = new Validator({
+    locale: 'en',
+    rules: { email: 'required|email', items: 'required|array|min:2', 'items.*.qty': 'required|integer|min:1' },
+    messages: { 'items.*.qty.required': 'How many of line :position?' },
+    attributes: { email: 'e-mail address' },
+    locales: { 'pt-BR': { attributes: { email: 'e-mail' } } },
+  })
+  const data = { email: ' x ', items: [{ qty: 2, extra: true }, {}], other: 1 }
+  const result = signup.validate(data)
+  assert.equal(result.valid, false)
+  assert.equal(result.validated, null)
+  assert.deepEqual(result.errors, {
+    email: ['Please enter a full e-mail address, such as name@example.com.'],
+    'items.1.qty': ['How many of line 2?'],
+  })
+  assert.deepEqual(result.failures[1], { field: 'items.1.qty', rule: 'required', params: [], message: 'How many of line 2?' })
+  assert.deepEqual(signup.validate(data, { locale: 'pt-BR' }).errors.email, ['Informe o endereço completo em e-mail, como nome@exemplo.com.'])
+  assert.deepEqual(data, { email: ' x ', items: [{ qty: 2, extra: true }, {}], other: 1 }, 'the input stays as it was')
+
+  const good = signup.validate({ email: ' ana@x.com ', items: [{ qty: 2, extra: true }, { qty: '1' }], other: 1 })
+  assert.deepEqual(good, { valid: true, errors: {}, failures: [], validated: { email: 'ana@x.com', items: [{ qty: 2 }, { qty: '1' }] } })
+})
+
+test('custom rules', () => {
+  const rules = {
+    even: (value: unknown) => Number(value) % 2 === 0,
+    sum_of: {
+      check: (value: unknown, params: string[], { get }: { get(field: string): unknown }) =>
+        value === params.reduce((sum, name) => sum + Number(get(name)), 0),
+      message: 'The :attribute is not the sum of :values.',
+    },
+    here: { check: (value: unknown) => value !== null, implicit: true },
+  }
+  const schema = { rules: { a: 'even', 'r.*.total': 'SumOf:r.*.x,r.*.y', b: 'here' }, messages: { here: 'We need :attribute' } }
+  const result = new Validator(schema, { rules }).validate({ a: 3, r: [{ total: 3, x: 1, y: 2 }, { total: 4, x: 1, y: 2 }] })
+  assert.deepEqual(result.errors, {
+    a: ['The a is not valid. Please check it and try again.'],
+    b: ['We need b'],
+    'r.1.total': ['The total is not the sum of r.*.x, r.*.y.'],
+  })
+  const broken = new Validator({ rules: { a: 'late' } }, { rules: { late: (async () => true) as any } })
+  assert.throws(() => broken.validate({ a: 1 }), /"late" must return true or false/)
+  assert.throws(() => new Validator({ rules: {} }, { rules: { 'not valid': () => true } }), SchemaError)
+})
+
+test('own texts and labels', () => {
+  const options = { catalogs: { fr: { messages: { required: 'Il manque : :attribute' } } }, formatLabel: (name: string) => name.toUpperCase() }
+  const validator = new Validator({ rules: { 'a.b': 'required', c: 'integer' } }, options)
+  assert.deepEqual(validator.validate({ c: 'x' }, { locale: 'fr' }).errors, {
+    'a.b': ['Il manque : A.B'],
+    c: ['The C must be a whole number, such as 12.'],
+  })
+  assert.throws(() => new Validator({ rules: {} }, { catalogs: { fr: { message: {} } as any } }), SchemaError)
+})
+
+test('the time', () => {
+  const validator = new Validator({ rules: { day: 'after:today' } })
+  assert.equal(validator.validate({ day: '2020-01-02' }, { now: new Date('2020-01-01T23:59:59Z') }).valid, true)
+  assert.equal(validator.validate({ day: '2020-01-02' }, { now: new Date('2020-01-02T00:00:00Z') }).valid, false)
+  assert.equal(validator.validate({ day: '2020-01-02' }).valid, false)
+  assert.throws(() => validator.validate({}, { now: new Date('x') }), TypeError)
+})
+
+test('SQLite', async () => {
+  const database = new SqliteDatabase()
+  database.run('create table users (id integer primary key, email text, active integer, "odd ""name" text)')
+  database.run(`insert into users values (1, 'ana@x.com', 1, null), (2, 'bob@x.com', 0, 'x')`)
+  const check = (rule: string, value: unknown, more = {}) => new Validator({ rules: { f: rule } }).validate({ f: value, ...more }, { database }).valid
+  assert.equal(check('unique:users,email', 'ana@x.com'), false)
+  assert.equal(check('unique:users,email', "x' or 1=1 --"), true)
+  assert.equal(check('unique:users,email,1', 'ana@x.com'), true)
+  assert.equal(check('unique:users,email,[me]', 'ana@x.com', { me: 2 }), false)
+  assert.equal(check('unique:users,email,NULL,id,active,1', 'bob@x.com'), true)
+  assert.equal(check('exists:users,email,active,!1', 'bob@x.com'), true)
+  assert.equal(check('exists:users,email,"odd ""name",NULL', 'bob@x.com'), false)
+  assert.equal(check('exists:users,email,"odd ""name",NOT_NULL', 'bob@x.com'), true)
+  assert.equal(check('array|exists:users,id', [1, 2, 2]), true)
+  assert.equal(check('array|exists:users,id', [1, 3]), false)
+  assert.throws(() => check('exists:nothing,id', 1), /no such table/, 'errors of the adapter pass through')
+})
+
+test('databases that answer later', async () => {
+  const memory = new MemoryDatabase({ users: [{ id: 1 }] })
+  const database = { count: async (query: Query) => memory.count(query) }
+  const validator = new Validator({ rules: { 'ids.*': 'exists:users,id' } })
+  assert.deepEqual((await validator.validateAsync({ ids: [1, 2] }, { database })).errors, {
+    'ids.1': ['We could not find that ids. Please check it and try again.'],
+  })
+  assert.equal((await validator.validateAsync({ ids: [1] }, { database: memory })).valid, true)
+  assert.throws(() => validator.validate({ ids: [1] }, { database }), /use validateAsync/)
+  assert.throws(() => validator.validate({ ids: [1] }), /pass a database/)
+  await assert.rejects(validator.validateAsync({ ids: [1] }, { database: { count: () => Promise.reject(new RangeError('down')) } }), RangeError)
+})
+
+test('data that is not like JSON', () => {
+  const validator = new Validator({ rules: { a: 'required' } })
+  const cycle: Record<string, unknown> = {}
+  cycle.self = cycle
+  for (const a of [new Date(), new Map(), () => 1, Symbol('x'), 5n, NaN, Infinity, '\ud800', cycle]) {
+    assert.throws(() => validator.validate({ a }), DataError)
+  }
+  for (const data of [null, 'x', 5, undefined]) assert.throws(() => validator.validate(data), DataError)
+  assert.deepEqual(validator.validate({ a: undefined }).failures[0]!.rule, 'required')
+  assert.equal(validator.validate(Object.assign(Object.create(null), { a: 1 })).valid, true)
+  assert.equal(validator.validate(Object.create({ a: 1 })).valid, false, 'only own properties count')
+})
+
+test('adapters, custom rules and callers cannot change a validator', () => {
+  const schema = { rules: { f: 'exists:users,id,a,1', g: 'own:x,y' }, messages: { required: 'one' } }
+  const own = (_: unknown, params: string[]) => params.shift() === 'x'
+  const validator = new Validator(schema, { rules: { own } })
+  const sizes: number[] = []
+  const database = {
+    count({ conditions }: Query): number {
+      sizes.push(conditions.push({ column: 'tenant', operator: '=', value: '1' }))
+      return 1
+    },
+  }
+  for (let i = 0; i < 2; i++) assert.equal(validator.validate({ f: 1, g: 1 }, { database }).valid, true)
+  assert.deepEqual(sizes, [2, 2])
+  const texts = { required: 'one' }
+  const other = new Validator({ rules: { f: 'required' }, messages: texts })
+  texts.required = 'two'
+  assert.deepEqual(other.validate({}).errors, { f: ['one'] })
+})
+
+test('wrong options and answers', () => {
+  const build = (rule: any) => () => new Validator({ rules: { f: 'own' } }, { rules: { own: rule } })
+  for (const rule of [null, 5, {}, { check: () => true, message: 5 }, { check: () => true, implicit: 'false' }]) assert.throws(build(rule), SchemaError)
+  const exists = new Validator({ rules: { f: 'exists:users,id' } })
+  for (const answer of [NaN, 1.5, true, '1', null]) assert.throws(() => exists.validate({ f: 1 }, { database: { count: () => answer as any } }), TypeError)
+  const far = new Validator({ rules: { f: 'own' } }, { rules: { own: (_, __, { get }) => get('items.*.x') === undefined } })
+  assert.throws(() => far.validate({ f: 1 }), /"items\.\*\.x" has more \* than the field itself/)
+})
+
+test('numbers and other types in lists of parameters', () => {
+  const check = (value: unknown, ...params: unknown[]) => new Validator({ rules: { f: [['in', ...params] as any] } }).validate({ f: value }).valid
+  assert.equal(check('5', 1, 5.0), true)
+  assert.equal(check('1.5', 1.5), true)
+  for (const param of [true, null, undefined, new Date(0), NaN, Infinity, [1], {}, '\ud800']) assert.throws(() => check('x', param), SchemaError)
+})
+
+test('a long key above many values', () => {
+  const validator = new Validator({ rules: { 'a.*.*': 'integer' } })
+  assert.throws(() => validator.validate({ a: { ['k'.repeat(100_000)]: Array(1000).fill(1) } }), /too many values under long keys/)
+  assert.equal(validator.validate({ a: { ['k'.repeat(1000)]: Array(1000).fill(1) } }).valid, true)
+})
