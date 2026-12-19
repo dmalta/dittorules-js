@@ -8,7 +8,7 @@ same messages, same order.
 npm install dittorules
 ```
 
-Not on npm yet. Needs Node 22.18 or newer. It has no dependencies.
+Needs Node 22.18 or newer. It has no dependencies.
 
 ## Rules in YAML
 
