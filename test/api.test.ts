@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { DataError, MemoryDatabase, SchemaError, Validator, type Query } from '../src/index.ts'
+import { BackendDatabase, DataError, FunctionDatabase, MemoryDatabase, SchemaError, Validator, type Query } from '../src/index.ts'
 import { SqliteDatabase } from './sqlite.ts'
 
 test('a schema with everything', () => {
@@ -96,6 +98,82 @@ test('databases that answer later', async () => {
   assert.throws(() => validator.validate({ ids: [1] }, { database }), /use validateAsync/)
   assert.throws(() => validator.validate({ ids: [1] }), /pass a database/)
   await assert.rejects(validator.validateAsync({ ids: [1] }, { database: { count: () => Promise.reject(new RangeError('down')) } }), RangeError)
+})
+
+const ACCOUNT = { rules: { email: 'unique:users,email,[id],key,tenant,7', id: 'nullable', 'ids.*': 'exists:users,id', list: 'array|exists:users,id' } }
+const USERS = { users: [{ id: 1, email: 'ana@x.com', key: 'a\\b', tenant: 7 }, { id: 2, email: 'ana@x.com', key: '5', tenant: 7 }] }
+
+test('a browser that asks a backend', async (t) => {
+  const backend = new Validator(ACCOUNT)
+  const seen: unknown[] = []
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    seen.push([request.method, request.headers['content-type'], request.headers['x-token']])
+    try {
+      response.end(JSON.stringify(backend.answer(JSON.parse(body), new MemoryDatabase(USERS))))
+    } catch (error) {
+      response.writeHead(error instanceof DataError ? 400 : 500).end()
+    }
+  }).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await new Promise((done) => server.once('listening', done))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const database = new BackendDatabase(url, { headers: { 'X-Token': 'x', 'content-type': 'text/plain' } })
+  const data = { email: 'ana@x.com', ids: [1, 3], list: [1, 2, 2] }
+  assert.deepEqual(await backend.validateAsync(data, { database }), backend.validate(data, { database: new MemoryDatabase(USERS) }))
+  assert.equal(seen.length, 4)
+  assert.deepEqual([(seen[0] as string[])[0], (seen[0] as string[])[2]], ['POST', 'x'])
+  assert.match((seen[0] as string[])[1]!, /application\/json/)
+  const other = new Validator({ rules: { a: 'exists:secrets,id' } })
+  await assert.rejects(other.validateAsync({ a: 1 }, { database }), /status 400/)
+})
+
+test('a backend answers only what its rules ask', async () => {
+  const validator = new Validator(ACCOUNT)
+  const memory = new MemoryDatabase(USERS)
+  const ask = (data: object) => {
+    const asked: Query[] = []
+    validator.validate(data, { database: { count: (query) => asked.push(query) } })
+    return JSON.parse(JSON.stringify(asked[0]))
+  }
+  const email = ask({ email: 'ana@x.com' })
+  assert.equal(memory.count(email), 2)
+  assert.equal(validator.answer(email, memory), 1, 'it does not tell how many rows there are')
+  for (const id of ['a\\\\b', '5', ' 5 ', '\\ 5', '\\null', 'null', '', '\u{1f600}\n']) {
+    const question = ask({ email: 'ana@x.com', id })
+    validator.answer(question, { count: (query) => (assert.deepEqual(query, question), 0) })
+  }
+  const list = ask({ list: [1, 2] })
+  assert.equal(validator.answer(list, memory), 2)
+  assert.equal(validator.answer({ ...list, values: ['1', '3'] }, memory), 0)
+
+  const never = { count: () => assert.fail('the database was asked') }
+  for (const question of [
+    undefined, null, 'x', 5, [], {}, [email],
+    { ...email, column: 'password' }, { ...email, table: 'secrets' }, { ...email, connection: 'other' },
+    { ...email, conditions: [] }, { ...email, conditions: [{ ...email.conditions[0], value: '8' }] }, { ...email, conditions: null },
+    { ...email, exclude: { column: 'password', value: 'x' } }, { ...email, exclude: { column: 'key', value: 5 } }, { ...email, exclude: { column: 'key' } },
+    { ...email, values: [] }, { ...email, values: ['a', 'b'] }, { ...email, values: [5] }, { ...email, values: [{}] }, { ...email, values: ['\ud800'] },
+    { ...email, values: 'x' }, { ...email, distinct: true }, { ...email, distinct: 1 }, { ...email, extra: 1 },
+    { ...list, values: [] }, { ...list, values: ['1', '1'] }, { ...list, values: ['1', null] }, { ...list, exclude: { column: 'id', value: '1' } },
+  ]) assert.throws(() => validator.answer(question, never), DataError, JSON.stringify(question))
+
+  const later = { count: async (query: Query) => memory.count(query) }
+  assert.equal(await validator.answerAsync(email, later), 1)
+  assert.throws(() => validator.answer(email, later), /use answerAsync/)
+  await assert.rejects(validator.answerAsync({}, later), DataError)
+  const own = new Validator({ rules: { a: 'unique:users,id' } }, { rules: { unique: () => true } })
+  assert.throws(() => own.answer({ ...list, distinct: false, values: ['1'] }, never), DataError, 'a rule of your own asks nothing')
+})
+
+test('answers from functions', async () => {
+  const database = new FunctionDatabase({ users: ({ values }) => Number(values[0] === '1'), 'crm.users': async () => 1 })
+  const check = (rule: string, value: unknown) => new Validator({ rules: { f: rule } }).validateAsync({ f: value }, { database })
+  assert.equal((await check('exists:users,id', 1)).valid, true)
+  assert.equal((await check('exists:users,id', 2)).valid, false)
+  assert.equal((await check('exists:crm.users,id', 2)).valid, true)
+  for (const table of ['nothing', 'constructor', 'other.users']) await assert.rejects(check(`exists:${table},id`, 1), /There is no function for the table/)
 })
 
 test('data that is not like JSON', () => {

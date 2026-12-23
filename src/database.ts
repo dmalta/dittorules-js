@@ -33,9 +33,7 @@ export class MemoryDatabase implements Database {
   }
 
   count(query: Query): number {
-    const name = query.connection ? `${query.connection}.${query.table}` : query.table
-    const rows = Object.hasOwn(this.tables, name) ? this.tables[name] : undefined
-    if (!rows) throw new Error(`There is no table "${query.table}"`)
+    const rows = entryOf(this.tables, query, 'table')
     const same = (cell: Value, value: string | null): boolean => (cell === null ? value === null : value !== null && looseEquals(cell, value))
     const found = rows.filter((row) => {
       const cell = (column: string): Value => (Object.hasOwn(row, column) ? row[column] ?? null : null)
@@ -48,4 +46,53 @@ export class MemoryDatabase implements Database {
     })
     return query.distinct ? new Set(found.map((row) => toText(row[query.column]!))).size : found.length
   }
+}
+
+/** Answers from your own functions, one per table. Each returns how many rows match, or a promise of it. */
+export class FunctionDatabase implements Database {
+  private readonly functions: Record<string, Database['count']>
+
+  constructor(functions: Record<string, Database['count']>) {
+    this.functions = functions
+  }
+
+  count(query: Query): number | Promise<number> {
+    return entryOf(this.functions, query, 'function for the table')(query)
+  }
+}
+
+export interface BackendOptions {
+  headers?: Record<string, string>
+  /** Whether to send cookies, as in `fetch`. */
+  credentials?: 'omit' | 'same-origin' | 'include'
+}
+
+/** For the browser: sends each question to your backend, which answers with `Validator.answer`. Use it with `validateAsync`. */
+export class BackendDatabase implements Database {
+  private readonly url: string
+  private readonly options: BackendOptions
+
+  constructor(url: string, options: BackendOptions = {}) {
+    this.url = url
+    this.options = options
+  }
+
+  async count(query: Query): Promise<number> {
+    const { headers, ...options } = this.options
+    const response = await fetch(this.url, {
+      ...options,
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+    })
+    if (!response.ok) throw new Error(`The backend answered with status ${response.status}`)
+    return await response.json() as number
+  }
+}
+
+function entryOf<T>(entries: Record<string, T>, { connection, table }: Query, kind: string): T {
+  const name = connection ? `${connection}.${table}` : table
+  const entry = Object.hasOwn(entries, name) ? entries[name] : undefined
+  if (!entry) throw new Error(`There is no ${kind} "${name}"`)
+  return entry
 }

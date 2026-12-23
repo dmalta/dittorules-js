@@ -1,5 +1,6 @@
 import { prepare, setKey } from './data.ts'
 import type { Database, Query } from './database.ts'
+import { DataError } from './errors.ts'
 import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
 import { idOf, lookup, matches, nameOf, resolve, wildcardKeys, type Path, type Pattern } from './paths.ts'
 import type { Field } from './rules.ts'
@@ -53,9 +54,7 @@ export class Validator {
     const steps = run.steps()
     let step = steps.next()
     while (!step.done) {
-      const answer = database!.count(step.value)
-      if (!Number.isInteger(answer)) throw new TypeError('The database adapter did not return a number. If it returns a promise, use validateAsync')
-      step = steps.next(answer as number)
+      step = steps.next(checkCount(database!.count(step.value), 'validateAsync'))
     }
     return step.value
   }
@@ -66,19 +65,70 @@ export class Validator {
     const steps = run.steps()
     let step = steps.next()
     while (!step.done) {
-      const answer = await database!.count(step.value)
-      if (!Number.isInteger(answer)) throw new TypeError('The database adapter did not return a number')
-      step = steps.next(answer)
+      step = steps.next(checkCount(await database!.count(step.value)))
     }
     return step.value
   }
 
+  /**
+   * For the backend: answers a question that `BackendDatabase` sent, already parsed from JSON.
+   * Anyone can send one, so it must be a question that these rules ask. Any other gives a `DataError`.
+   * The answer tells only whether the rule passes, not how many rows there are.
+   */
+  answer(question: unknown, database: Database): number {
+    const query = this.known(question)
+    const enough = query.values.length
+    return checkCount(database.count(query), 'answerAsync') >= enough ? enough : 0
+  }
+
+  /** The same as `answer`, for database adapters that return a promise. */
+  async answerAsync(question: unknown, database: Database): Promise<number> {
+    const query = this.known(question)
+    const enough = query.values.length
+    return checkCount(await database.count(query)) >= enough ? enough : 0
+  }
+
+  /** Asks each rule for its own question about the same values. Only a question that is equal in all parts goes to the database. */
+  private known(question: unknown): Query {
+    const { values, distinct, exclude } = (question ?? {}) as Partial<Query>
+    if (Array.isArray(values) && values.every(isDatabaseValue)) {
+      const id = exclude?.value ?? null
+      if (isDatabaseValue(id)) {
+        // The rule removes backslashes from the ID, and that was done before. With one before each character, it stays as it is.
+        const field = { get: () => id && id.replace(/./gs, '\\$&') } as unknown as Field
+        for (const rule of this.schema.databaseRules) {
+          const own = rule.check(distinct ? values : values[0] ?? null, field)
+          if (typeof own === 'object' && equal(own.query, question)) return own.query
+        }
+      }
+    }
+    throw new DataError('These rules do not ask this question')
+  }
+
   private start(data: unknown, { locale, database, now }: ValidateOptions): { run: Run; database: Database | undefined } {
-    if (this.schema.usesDatabase && !database) throw new TypeError('These rules use "unique" or "exists", so pass a database')
+    if (this.schema.databaseRules.length > 0 && !database) throw new TypeError('These rules use "unique" or "exists", so pass a database')
     const seconds = Math.floor((now?.getTime() ?? Date.now()) / 1000)
     if (Number.isNaN(seconds)) throw new TypeError('now is not a valid date')
     return { run: new Run(this.schema, prepare(data, this.schema.cleaning), new Writer(this.texts, locale), seconds), database }
   }
+}
+
+function checkCount(answer: unknown, asyncMethod?: string): number {
+  if (Number.isInteger(answer)) return answer as number
+  throw new TypeError(`The database adapter did not return a number${asyncMethod ? `. If it returns a promise, use ${asyncMethod}` : ''}`)
+}
+
+function isDatabaseValue(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && value.isWellFormed())
+}
+
+/** Compares JSON values. `own` is ours, so its depth is known. */
+function equal(own: unknown, other: unknown): boolean {
+  if (typeof own !== 'object' || own === null) return own === other
+  if (typeof other !== 'object' || other === null || Array.isArray(own) !== Array.isArray(other)) return false
+  const keys = Object.keys(own)
+  return keys.length === Object.keys(other).length &&
+    keys.every((key) => Object.hasOwn(other, key) && equal((own as Record<string, unknown>)[key], (other as Record<string, unknown>)[key]))
 }
 
 /** One field of the input with its rules. */

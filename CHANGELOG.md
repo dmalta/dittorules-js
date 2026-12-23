@@ -4,6 +4,9 @@ The JavaScript and Python packages have the same version when they give the same
 
 ## Unreleased
 
+- `unique` and `exists` work from the browser: `BackendDatabase` in the JavaScript package sends the questions, and `answer` in both packages
+  answers those that the rules ask, and no others.
+- `FunctionDatabase` answers from your own functions instead of a database.
 - Fixed: some numbers with decimals were cut to 14 digits instead of rounded, so `84.16` was read as `84.159999999999`. Rules such as
   `decimal`, `multiple_of`, `in`, `min` and `max` could refuse them. Python was right.
 

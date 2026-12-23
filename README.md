@@ -152,6 +152,55 @@ In `unique:users,email,[id]` the ID comes from the data, so use it only with an 
 
 Each element of `ids.*` with `exists` is one question. `ids` with `array|exists:users,id` is one question for the whole list.
 
+### From the browser
+
+The browser has no database, so `BackendDatabase` sends each question to your backend. Both sides load the same rules:
+
+```ts
+import { BackendDatabase, Validator } from 'dittorules'
+
+const database = new BackendDatabase('/checks/signup', { headers: { 'X-CSRF-Token': token } })
+const result = await new Validator(schema).validateAsync(data, { database })
+```
+
+On the backend, `answer` gets the question as `JSON.parse` returns it. Send the number back as JSON:
+
+```ts
+import { DataError } from 'dittorules'
+
+app.post('/checks/signup', async (request, response) => {
+  try {
+    response.json(await signup.answerAsync(request.body, database))   // `answer` when the adapter returns no promise
+  } catch (error) {
+    if (!(error instanceof DataError)) throw error
+    response.sendStatus(400)
+  }
+})
+```
+
+The backend can also be Python, with the same method.
+`answer` compares the question with the rules, because anyone can send one. A question that the rules do not ask gives a `DataError`, and the
+database is not asked. The answer tells only whether the rule passes, not how many rows there are. Still, people can use it to find out whether
+an e-mail address has an account, as in any sign-up form. So limit how often it can be called, and check who is asking where that matters.
+With `unique:users,email,[id]` the caller also chooses the ID.
+
+Each question is one request, one after the other. The check in the browser is for the user. Validate again on the backend when the form
+arrives.
+
+### Answers from your own functions
+
+`FunctionDatabase` has one function per table, for a service or an API instead of a database. It works in the browser and on the backend. Each
+function returns how many rows match:
+
+```ts
+const database = new FunctionDatabase({
+  customers: async ({ values }) => (await crm.hasCustomer(values[0]) ? 1 : 0),
+  products: ({ values }) => catalog.filter((product) => values.includes(product.sku)).length,
+})
+```
+
+The function gets the whole question. If the rule has more conditions or an ID to ignore, they are in `conditions` and `exclude`.
+
 ## Messages and languages
 
 English (`en`) and Brazilian Portuguese (`pt-BR`) are built in. The search goes from the language you ask for, to others of the same

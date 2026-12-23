@@ -95,7 +95,8 @@ export interface Schema {
   locale: string
   cleaning: Cleaning
   texts: Record<string, Catalog>
-  usesDatabase: boolean
+  /** The `unique` and `exists` rules. */
+  databaseRules: CompiledRule[]
 }
 
 const KEYS = ['rules', 'locale', 'clean', 'messages', 'attributes', 'values', 'locales']
@@ -126,8 +127,8 @@ export function compileSchema(source: SchemaSource, customRules: Record<string, 
   for (const [tag, catalog] of Object.entries(texts)) checkCatalog(catalog, tag === locale ? 'the schema' : `locales.${tag}`, false)
 
   const entries = compileEntries(rules, ruleTable(customRules))
-  const usesDatabase = entries.some((entry) => entry.rules.compiled.some(({ name, definition }) => definition === RULES[name] && (name === 'unique' || name === 'exists')))
-  return { entries, locale, cleaning: cleaningOf(clean), texts, usesDatabase }
+  const databaseRules = entries.flatMap((entry) => entry.rules.compiled.filter(({ definition }) => definition === RULES.unique || definition === RULES.exists))
+  return { entries, locale, cleaning: cleaningOf(clean), texts, databaseRules }
 }
 
 function isMap(value: unknown): value is Record<string, unknown> {

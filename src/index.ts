@@ -1,4 +1,4 @@
-export { MemoryDatabase, type Condition, type Database, type Query } from './database.ts'
+export { BackendDatabase, FunctionDatabase, MemoryDatabase, type BackendOptions, type Condition, type Database, type Query } from './database.ts'
 export { DataError, SchemaError } from './errors.ts'
 export type { Catalog, FormatLabel, Message, MessageText } from './messages.ts'
 export type { CustomCheck, CustomRule, CustomRuleContext, SchemaSource } from './schema.ts'
