@@ -2,6 +2,11 @@
 
 The JavaScript and Python packages have the same version when they give the same answers.
 
+## Unreleased
+
+- Fixed: some numbers with decimals were cut to 14 digits instead of rounded, so `84.16` was read as `84.159999999999`. Rules such as
+  `decimal`, `multiple_of`, `in`, `min` and `max` could refuse them. Python was right.
+
 ## 0.1.0 (2026-12-19)
 
 First version.

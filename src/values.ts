@@ -39,7 +39,7 @@ export function numberToText(value: number): string {
 /** 14 digits and the exponent. JS rounds an exact half up, while PHP and Python round it to even. */
 function roundTo14(value: number): [string, string] {
   const [exact, exponent] = Math.abs(value).toExponential(60).replace('.', '').split('e') as [string, string]
-  if (/[02468]50*$/.test(exact.slice(13))) return [exact.slice(0, 14), exponent]
+  if (/^[02468]50*$/.test(exact.slice(13))) return [exact.slice(0, 14), exponent]
   const [digits, rounded] = Math.abs(value).toExponential(13).replace('.', '').split('e') as [string, string]
   return [digits, rounded]
 }
