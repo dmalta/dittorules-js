@@ -60,7 +60,8 @@ const schema = parse(readFileSync('signup.yaml', 'utf8'), { schema: 'failsafe' }
 
 YAML libraries do not agree about values without quotes: `no` can be text or false, `12:30` can be text or 750, and `2026-01-01` can be text
 or a date. The option above keeps every value as text, so the same file means the same in both languages. Without it, put quotes around such
-values. Numbers in lists, such as `[in, 1, 2]`, work in both ways. Other types that should be text give a `SchemaError`.
+values. Numbers in lists, such as `[in, 1, 2]`, work in both ways here. In PHP they match nothing, so write `[in, "1", "2"]` for a file
+that Laravel reads too. Other types that should be text give a `SchemaError`.
 
 Also put quotes around text that starts with a special character such as `*` or `[`, or that contains `: ` or ` #`. Without quotes, YAML
 drops everything after ` #` as a comment.
