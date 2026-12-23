@@ -156,9 +156,14 @@ export class Writer implements Speaker {
 
   value(name: string, value: Value): string {
     const word = isContainer(value) ? 'list' : value === null ? 'empty' : typeof value === 'boolean' ? String(value) : toText(value)
+    // PHP reads the keys `true` and `false` as 1 and 0. Differs from Laravel: the words `true` and `false` work too.
+    const keys = isContainer(value) ? [] : typeof value === 'boolean' ? [value ? '1' : '0', word] : [word]
     for (const { values } of this.sources) {
-      const text = isContainer(value) ? undefined : own(findByName(values, name)[0], word)
-      if (text !== undefined) return text
+      const texts = findByName(values, name)[0]
+      for (const key of keys) {
+        const text = own(texts, key)
+        if (text !== undefined) return text
+      }
     }
     if (typeof value === 'string' || typeof value === 'number') return word
     for (const { words } of this.sources) {
