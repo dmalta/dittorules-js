@@ -321,7 +321,11 @@ const url = rule((protocols) => {
   const wrong = protocols.find((name) => !/^[a-z][a-z0-9+.-]*$/i.test(name))
   if (wrong !== undefined) throw new SchemaError(`"${wrong}" is not a protocol name, such as https`)
   return (value) => isText(value) && formats.isUrl(value, protocols)
-}, { params: [0, ANY] })
+}, {
+  params: [0, ANY],
+  // Differs from Laravel: `:example` is new. It is an address with a protocol that the rule allows.
+  words: (protocols) => ({ example: `${protocols[0] === undefined || protocols.includes('https') ? 'https' : protocols[0]}://example.com` }),
+})
 
 const uuid = rule(([version]) => {
   if (version !== undefined && !/^(?:[0-8]|nil|max)$/.test(version)) throw new SchemaError(`"${version}" is not a UUID version from 0 to 8, or max`)

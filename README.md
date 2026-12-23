@@ -226,6 +226,7 @@ language, to the `locale` of the rules file, to English. In each language, texts
 | `:attribute`, `:input` | Label and value of the field. `:Attribute` and `:ATTRIBUTE` change the case |
 | `:min`, `:max`, `:size`, `:other`, `:value`, `:values`, `:date`, `:format`, `:digits`, `:decimal` | Parameters of the rule, as in Laravel |
 | `:unexpected` | Entries that `array:a,b` and `array_keys` do not allow |
+| `:example` | An address that `url` accepts, such as `https://example.com` |
 | `:index`, `:position` | Place in a list, from 0 and from 1. `:second-position` is for lists in lists |
 
 A message can be one text, a list of plural forms, or a map with a text per kind of value. The kinds are `string`, `numeric` and `array`

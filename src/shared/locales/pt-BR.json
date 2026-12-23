@@ -15,7 +15,7 @@
     "alpha_dash": "Use somente letras, números, hifens e sublinhados em :attribute.",
     "alpha_num": "Use somente letras e números em :attribute, sem espaços nem símbolos.",
     "array": {
-      "type": "O valor de :attribute deve ser uma lista.",
+      "type": "O valor de :attribute deve ser uma lista ou um objeto.",
       "entries": "Em :attribute só pode haver estes itens: :values. Remova: :unexpected."
     },
     "array_keys": "Em :attribute só pode haver estes itens: :values. Remova: :unexpected.",
@@ -201,7 +201,7 @@
     "ulid": "O ID em :attribute não é válido. Copie e cole o ID inteiro de novo.",
     "unique": "O valor de :attribute já está em uso. Escolha outro.",
     "uppercase": "Escreva :attribute em letras maiúsculas.",
-    "url": "Informe o endereço completo em :attribute, com a parte antes de ://.",
+    "url": "Informe o endereço completo em :attribute, como :example.",
     "uuid": "O ID em :attribute não é válido. Copie e cole o ID inteiro de novo."
   },
   "words": {

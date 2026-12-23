@@ -28,6 +28,8 @@ The JavaScript and Python packages have the same version when they give the same
 - Fixed: `regex` and `not_regex` with lookaround read the rest of the text again at each position. That was slow, and some long texts
   failed both rules.
 - Fixed: `clean` with `except` was slow for many texts at a deep place in the data.
+- Changed: better built-in messages. `url` shows an address with a protocol that the rule allows, also as `:example` in your own messages.
+  `array` says that an object is fine too, and `present` reads well for names in the plural.
 
 ## 0.1.0 (2026-12-19)
 

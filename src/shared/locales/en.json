@@ -15,7 +15,7 @@
     "alpha_dash": "The :attribute can only contain letters, numbers, hyphens and underscores.",
     "alpha_num": "The :attribute can only contain letters and numbers, with no spaces or symbols.",
     "array": {
-      "type": "The :attribute must be a list.",
+      "type": "The :attribute must be a list or an object.",
       "entries": "The :attribute can only have these entries: :values. Please remove: :unexpected."
     },
     "array_keys": "The :attribute can only have these entries: :values. Please remove: :unexpected.",
@@ -161,7 +161,7 @@
     "not_in": "That :attribute is not available. Please choose a different one.",
     "not_regex": "The :attribute is not in the right format. Please check it and try again.",
     "numeric": "The :attribute must be a number, such as 12 or 12.5.",
-    "present": "The :attribute is missing from the form. Please reload the page and try again.",
+    "present": "This is missing from the form: :attribute. Please reload the page and try again.",
     "present_if": "The :attribute must be in the form when the :other is :value.",
     "present_unless": "The :attribute must be in the form unless the :other is :value.",
     "present_with": "The :attribute must be in the form when any of these is there: :values.",
@@ -201,7 +201,7 @@
     "ulid": "The :attribute is not a valid ID. Please copy and paste the whole ID again.",
     "unique": "That :attribute is already in use. Please choose a different one.",
     "uppercase": "Please write the :attribute in uppercase letters.",
-    "url": "Please enter the full web address for the :attribute, including the part before ://.",
+    "url": "Please enter the full web address for the :attribute, such as :example.",
     "uuid": "The :attribute is not a valid ID. Please copy and paste the whole ID again."
   },
   "words": {
