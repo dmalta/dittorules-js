@@ -233,6 +233,75 @@ test('a long text that many elements are compared with', (t) => {
   }
 })
 
+test('whole numbers beyond 2^53 come back as the rules saw them', () => {
+  const data = JSON.parse('{"a": 9007199254740993}')
+  const asked: unknown[] = []
+  const database = { count: ({ values }: Query) => (asked.push(...values), 0) }
+  assert.deepEqual(new Validator({ rules: { a: 'integer|unique:users,id' } }).validate(data, { database }).validated, { a: 2 ** 53 })
+  assert.deepEqual(asked, ['9007199254740992'])
+})
+
+test('many texts at a deep place are cleaned quickly', (t) => {
+  let data: unknown = Array(1000).fill(' a ')
+  for (let i = 0; i < 500; i++) data = { '': data }
+  const { join } = Array.prototype
+  let joined = 0
+  t.after(() => (Array.prototype.join = join))
+  Array.prototype.join = function (separator) {
+    joined += this.length
+    return join.call(this, separator)
+  }
+  const result = new Validator({ rules: { x: 'nullable' }, clean: { except: ['pin', 'code'] } }).validate({ a: data })
+  Array.prototype.join = join
+  assert.equal(result.valid, true)
+  assert.ok(joined < 10_000, `${joined} keys were joined, and the full path for each text would be 500,000`)
+})
+
+test('too many fields', () => {
+  const many = /^DataError: The rules with \* apply to more than 100 places in the data$/
+  const check = (rules: SchemaSource['rules'], data: unknown, maxFields = 100) => new Validator({ rules }, { maxFields }).validate(data)
+  const zeros = (size: number) => Array(size).fill(0)
+  for (const rules of [{ 'a.*': 'integer' }, { 'a.*.x': 'required' }, { 'a.*.x': 'required', 'b.*': 'integer' }] as SchemaSource['rules'][]) {
+    assert.equal(check(rules, { a: zeros(50), b: zeros(50) }).failures.length, 'a.*.x' in rules ? 50 : 0)
+    assert.throws(() => check(rules, { a: zeros(101) }), many)
+  }
+  assert.throws(() => check({ 'a.*': 'integer', 'b.*': 'integer' }, { a: zeros(51), b: zeros(50) }), many)
+  assert.equal(check({ 'a.*': 'integer', '*.*': 'min:0' }, { a: zeros(100) }).valid, true, 'a field with two names counts once')
+  assert.throws(() => new Validator({ rules: { 'a.*': 'integer' } }).validate({ a: zeros(100_001) }), /more than 100000 places/)
+  for (const maxFields of [0, -1, 1.5, '5', true, null, Infinity] as number[]) {
+    assert.throws(() => new Validator({ rules: {} }, { maxFields }), /^TypeError: maxFields/)
+  }
+})
+
+test('too long names of fields', () => {
+  const rules = Object.fromEntries(['w', 'x', 'y', 'z'].map((key) => [`a.*.b.*.${key}`, 'nullable']))
+  const validator = new Validator({ rules }, { maxFields: 1000 })
+  // Each name is `a.`, the key, `.b.`, one digit, `.w`: the key and 8 more characters.
+  for (const key of ['k'.repeat(2492), '\u{1f600}'.repeat(1246)]) {
+    assert.equal(validator.validate({ a: { [key]: { b: Array(10).fill({}) } } }).valid, true)
+    assert.throws(() => validator.validate({ a: { [`${key}k`]: { b: Array(10).fill({}) } } }), /names of the fields in this data are too long/)
+  }
+})
+
+test('lookaround reads a text once', () => {
+  // Without this, the steps would run out, and the answer would be "no" for both rules.
+  const a = 'a'.repeat(3000)
+  for (const pattern of ['/(?=.*[A-Z])(?=.*[0-9]).{8,}/', '/^(?:(?!.*foo).)*$/', '/(?=(a*)*b)/', '/(?:(?=.*b|a)a)+c/']) {
+    const [yes, no] = ['regex', 'not_regex'].map((rule) => new Validator({ rules: { a: [[rule, pattern]] } }).validate({ a }).valid)
+    assert.notEqual(yes, no, pattern)
+  }
+})
+
+test('failed lists ask nothing about their elements', () => {
+  const validator = new Validator({ rules: { ids: 'array|max:100', 'ids.*': 'integer|exists:users,id', id: 'exists:users,id' } })
+  for (const [size, expected] of [[100, 101], [1000, 1]] as const) {
+    let asked = 0
+    const database = { count: () => (asked++, 1) }
+    assert.equal(validator.validate({ ids: Array(size).fill(1), id: 1 }, { database }).valid, size === 100)
+    assert.equal(asked, expected)
+  }
+})
+
 test('a long text that is removed during a run', () => {
   const rules = { x: 'required_if:a.kind,1', a: 'exclude_if:off,1', 'a.kind': 'string', y: 'required_if:a.kind,1' }
   const validator = new Validator({ rules, messages: { required_if: 'No.' } })

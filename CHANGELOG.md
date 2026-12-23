@@ -14,6 +14,16 @@ The JavaScript and Python packages have the same version when they give the same
 - Fixed: the same for `gt`, `gte`, `lt`, `lte`, the date rules and `unique` with an ID from another field, such as `lte:max_qty`,
   `after:start` and `unique:users,email,[id]`. The database still gets the full ID with each question, so limit its length first.
 - Fixed: the texts for `1` and `0` in `values` now also stand for `true` and `false`, as in Laravel. The message had the word `true`.
+- New: names with `*` may stand for at most 100,000 places in the data. More give a `DataError`, because a small request with a long list
+  could fill the memory. The option `maxFields` changes the limit. The names of these places also have a limit: 100 times as many
+  characters.
+- Changed: `unique` and `exists` ask nothing about the elements of a list that has already failed a rule, such as `max:100`. Laravel does
+  ask.
+- Fixed: `validated` had all keys of an `array` field, also unchecked ones, when the data had none of the children with rules. Now the
+  field is empty then. Laravel returns all keys.
+- Fixed: `regex` and `not_regex` with lookaround read the rest of the text again at each position. That was slow, and some long texts
+  failed both rules.
+- Fixed: `clean` with `except` was slow for many texts at a deep place in the data.
 
 ## 0.1.0 (2026-12-19)
 

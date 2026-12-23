@@ -1,5 +1,5 @@
-import { DataError } from './errors.ts'
-import { Glob, idOf, type Pattern } from './paths.ts'
+import { DataError, Limit } from './errors.ts'
+import { Glob, idBelow, type Pattern } from './paths.ts'
 import { trimInvisible } from './unicode.ts'
 import { isContainer, type Container, type Value } from './values.ts'
 
@@ -25,6 +25,8 @@ interface Place {
   source: object
   copy: Container
   depth: number
+  /** The path as one text, only for `except`. Built once, because many texts can be in the same place. */
+  id: string | undefined
   /** Characters of all keys that lead here. */
   nameLength: number
 }
@@ -40,15 +42,15 @@ export function prepare(input: unknown, cleaning: Cleaning): Container {
   const clean = (text: string, place: Place, key: string): string | null => {
     if (!text.isWellFormed()) throw new DataError(`${describe(place, key)} has broken Unicode text`)
     if (!cleaning) return text
-    const keep = (!place.parent && NEVER_TRIMMED.has(key)) ||
-      (except.length > 0 && except.some((glob) => glob.matches(idOf([...pathOf(place), key]))))
+    const id = except.length > 0 ? idBelow(place.id, key) : ''
+    const keep = (!place.parent && NEVER_TRIMMED.has(key)) || except.some((glob) => glob.matches(id))
     return (keep ? text : trimInvisible(text)) || null
   }
 
   if (!isPlain(input)) throw new DataError('The data must be an object or a list')
-  const root: Place = { parent: undefined, key: '', source: input, copy: Array.isArray(input) ? [] : {}, depth: 1, nameLength: 0 }
+  const root: Place = { parent: undefined, key: '', source: input, copy: Array.isArray(input) ? [] : {}, depth: 1, id: undefined, nameLength: 0 }
   const pending = [root]
-  let longNames = 0
+  const longNames = new Limit(MAX_LONG_NAMES, 'The data has too many values under long keys')
 
   const convert = (value: unknown, place: Place, key: string): Value => {
     if (typeof value === 'string') return clean(value, place, key)
@@ -57,16 +59,14 @@ export function prepare(input: unknown, cleaning: Cleaning): Container {
     if (!isPlain(value)) throw new DataError(`${describe(place, key)} is not a JSON value`)
     if (place.depth === MAX_DEPTH) throw new DataError(`The data is nested deeper than ${MAX_DEPTH} levels`)
     const copy = Array.isArray(value) ? [] : {}
-    pending.push({ parent: place, key, source: value, copy, depth: place.depth + 1, nameLength: place.nameLength + key.length })
+    pending.push({ parent: place, key, source: value, copy, depth: place.depth + 1, id: undefined, nameLength: place.nameLength + key.length })
     return copy
   }
 
   for (let place = pending.pop(); place; place = pending.pop()) {
-    const { source, copy } = place
-    if (place.nameLength > LONG_NAME) {
-      longNames += (place.nameLength - LONG_NAME) * Object.keys(source).length
-      if (longNames > MAX_LONG_NAMES) throw new DataError('The data has too many values under long keys')
-    }
+    const { source, copy, parent } = place
+    if (except.length > 0 && parent) place.id = idBelow(parent.id, place.key)
+    if (place.nameLength > LONG_NAME) longNames.add((place.nameLength - LONG_NAME) * Object.keys(source).length)
     if (Array.isArray(source)) {
       for (let i = 0; i < source.length; i++) (copy as Value[]).push(convert(source[i] ?? null, place, String(i)))
       continue

@@ -1,8 +1,8 @@
 import { prepare, setKey } from './data.ts'
 import type { Database, Query } from './database.ts'
-import { DataError } from './errors.ts'
+import { Limit } from './errors.ts'
 import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
-import { idOf, lookup, matches, nameOf, resolve, wildcardKeys, type Path, type Pattern } from './paths.ts'
+import { idOf, idsAlong, lookup, matches, nameOf, placeLimit, resolve, wildcardKeys, type NameTree, type Path, type Pattern } from './paths.ts'
 import type { Field } from './rules.ts'
 import { compileSchema, type CompiledRule, type CustomRule, type RuleSet, type Schema, type SchemaSource } from './schema.ts'
 import { child, count, hasKey, isBlank, isContainer, isNumeric, numericParts, removeKey, type Container, type NumericParts, type Value } from './values.ts'
@@ -14,6 +14,11 @@ export interface ValidatorOptions {
   catalogs?: Record<string, Catalog>
   /** Makes a label for fields without one. It gets the full name, such as `items.0.unit_price`. */
   formatLabel?: FormatLabel
+  /**
+   * How many places in the data the names with `*` may stand for, all together. More give a `DataError`, before any rule runs.
+   * Default 100,000. The names of these places may have 100 times as many characters.
+   */
+  maxFields?: number
 }
 
 export interface ValidateOptions {
@@ -39,12 +44,19 @@ export type Result = {
   failures: Failure[]
 } & ({ valid: true; validated: Container } | { valid: false; validated: null })
 
+const MAX_FIELDS = 100_000
+const NAME_LENGTH = 100
+
 /** A set of rules, ready to run. Build it once and use it for many inputs. It never changes. */
 export class Validator {
   private readonly schema: Schema
   private readonly texts: Texts
+  private readonly maxFields: number
 
   constructor(schema: SchemaSource, options: ValidatorOptions = {}) {
+    const { maxFields = MAX_FIELDS } = options
+    if (!Number.isSafeInteger(maxFields) || maxFields < 1) throw new TypeError('maxFields must be a whole number from 1')
+    this.maxFields = maxFields
     this.schema = compileSchema(schema, options.rules ?? {})
     this.texts = new Texts(this.schema.locale, this.schema.texts, options.catalogs ?? {}, options.formatLabel)
   }
@@ -78,7 +90,7 @@ export class Validator {
     if (this.schema.usesDatabase && !database) throw new TypeError('These rules use "unique" or "exists", so pass a database')
     const seconds = Math.floor((now?.getTime() ?? Date.now()) / 1000)
     if (Number.isNaN(seconds)) throw new TypeError('now is not a valid date')
-    return { run: new Run(this.schema, prepare(data, this.schema.cleaning), new Writer(this.texts, locale), seconds), database }
+    return { run: new Run(this.schema, prepare(data, this.schema.cleaning), new Writer(this.texts, locale), seconds, this.maxFields), database }
   }
 }
 
@@ -161,15 +173,18 @@ class Run {
   readonly cache = new Map<string, unknown>()
   private readonly writer: Writer
   private readonly failures: Failure[] = []
+  private readonly failed = new Set<string>()
   private readonly excluded = new Set<string>()
   private readonly listsWithGaps: Path[] = []
-  private longCopies = 0
+  private readonly names: NameTree
+  private readonly longCopies = new Limit(MAX_LONG_COPIES, 'The messages for this data are too long')
 
-  constructor(schema: Schema, data: Container, writer: Writer, now: number) {
+  constructor(schema: Schema, data: Container, writer: Writer, now: number, maxFields: number) {
     this.data = data
     this.writer = writer
     this.now = now
-    this.expand(schema)
+    this.names = schema.names
+    this.expand(schema, maxFields)
   }
 
   /**
@@ -177,9 +192,13 @@ class Run {
    * places found for names with `*`. Rules add up when a field is found twice, but a full name that comes after the `*`
    * replaces what was there.
    */
-  private expand({ entries }: Schema): void {
-    const add = (path: Path, pattern: Pattern, rules: RuleSet): void => {
-      this.fields.set(idOf(path), new RunningField(this, path, pattern, rules))
+  private expand({ entries }: Schema, maxFields: number): void {
+    const places = placeLimit(maxFields)
+    const characters = new Limit(maxFields * NAME_LENGTH, 'The names of the fields in this data are too long')
+    const add = (path: Path, pattern: Pattern, rules: RuleSet): RunningField => {
+      const field = new RunningField(this, path, pattern, rules)
+      this.fields.set(idOf(path), field)
+      return field
     }
     for (const { pattern, rules } of entries) if (!pattern.includes(null)) add(pattern as Path, pattern, rules)
     for (const { pattern, rules } of entries) {
@@ -187,15 +206,17 @@ class Run {
         this.fields.get(idOf(pattern as Path))!.rules = rules
         continue
       }
-      let found = matches(this.data, pattern)
+      let found = matches(this.data, pattern, maxFields)
       if (pattern.at(-1) === null) {
         const isFilled = ({ value }: { value: Value | undefined }): boolean => isContainer(value) && count(value) > 0
         found = [...found.filter((match) => !isFilled(match)), ...found.filter(isFilled)]
       }
       for (const { path } of found) {
         const known = this.fields.get(idOf(path))
-        if (!known) add(path, pattern, rules)
-        else {
+        if (!known) {
+          places.add(1)
+          characters.add(add(path, pattern, rules).name.length)
+        } else {
           known.rules = known.rules.mergedWith(rules)
           if (!known.pattern.includes(null)) known.pattern = pattern
         }
@@ -207,7 +228,7 @@ class Run {
   *steps(): Generator<Query, Result, number> {
     const fields = [...this.fields.values()]
     for (const field of fields) {
-      if (this.isExcluded(field.path)) {
+      if (isInOrBelow(this.excluded, field.path)) {
         this.remove(field)
         continue
       }
@@ -225,7 +246,7 @@ class Run {
         if (field.rules.bail || rule.definition.implicit) break
       }
     }
-    for (const field of fields) if (this.isExcluded(field.path)) this.remove(field)
+    for (const field of fields) if (isInOrBelow(this.excluded, field.path)) this.remove(field)
 
     const { failures } = this
     const errors = this.errors()
@@ -240,11 +261,8 @@ class Run {
     if (definition.implicit) return true
     if (!present || (typeof value === 'string' && isBlank(value))) return false
     if (value === null && rules.nullable) return false
-    return !((name === 'unique' || name === 'exists') && this.failures.at(-1)?.field === field.name)
-  }
-
-  private isExcluded(path: Path): boolean {
-    return this.excluded.size > 0 && path.some((_, i) => this.excluded.has(idOf(path.slice(0, i + 1))))
+    // Differs from Laravel: there a list that failed `max` still causes a question for each of its elements.
+    return !((name === 'unique' || name === 'exists') && isInOrBelow(this.failed, field.path))
   }
 
   private remove(field: RunningField): void {
@@ -283,9 +301,9 @@ class Run {
     else if (typeof limit === 'string') number = numericParts(limit)
     const { message, used } = this.writer.message(field, name, variant, words, number?.float ?? NaN, rule.message)
     if (copied !== undefined && used.has('value')) {
-      this.longCopies += Math.max(0, Math.min(message.length, copied.length) - LONG_COPY)
-      if (this.longCopies > MAX_LONG_COPIES) throw new DataError('The messages for this data are too long')
+      this.longCopies.add(Math.max(0, Math.min(message.length, copied.length) - LONG_COPY))
     }
+    this.failed.add(idOf(field.path))
     this.failures.push({ field: field.name, rule: name, params, message })
   }
 
@@ -302,7 +320,8 @@ class Run {
 
   /**
    * The values of all fields with rules. A list keeps the positions of its elements.
-   * Differs from Laravel: there a list with gaps becomes a map.
+   * Differs from Laravel: there a list with gaps becomes a map. And an `array` with rules for its children comes back whole when
+   * the data has none of them, with keys that no rule has checked. Here it is empty then.
    */
   private validated(): Container {
     for (const path of this.listsWithGaps) {
@@ -317,16 +336,17 @@ class Run {
     }
 
     const parents = new Set<string>()
-    for (const { path } of this.fields.values()) for (let end = 1; end < path.length; end++) parents.add(idOf(path.slice(0, end)))
+    for (const { path } of this.fields.values()) for (const id of idsAlong(path.slice(0, -1))) parents.add(id)
     const result = emptyLike(this.data) as Container
     for (const [id, { path, rules }] of this.fields) {
       const value = lookup(this.data, path)
       if (value === undefined || (value !== null && rules.isParent && parents.has(id))) continue
+      const own = value !== null && rules.isParent && this.names.hasBelow(path) ? emptyLike(value) : value
       let source: Value = this.data
       let target = result
       path.forEach((key, i) => {
         const original = child(source as Container, key)
-        if (i === path.length - 1) put(target, key, value, source)
+        if (i === path.length - 1) put(target, key, own, source)
         else if (!hasKey(target, key)) put(target, key, emptyLike(original), source)
         target = child(target, key) as Container
         source = original
@@ -334,6 +354,11 @@ class Run {
     }
     return result
   }
+}
+
+/** True when the place or one above it is in the set. */
+function isInOrBelow(ids: Set<string>, path: Path): boolean {
+  return ids.size > 0 && idsAlong(path).some((id) => ids.has(id))
 }
 
 function put(target: Container, key: string, value: Value, source: Value): void {
