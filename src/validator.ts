@@ -122,13 +122,10 @@ class RunningField implements Field {
     return this.run.fields.get(idOf(this.pathOf(field)))?.rules
   }
 
-  numberIn(field: Pattern): NumericParts | undefined {
-    const path = this.pathOf(field)
-    const value = lookup(this.run.data, path)
-    if (typeof value !== 'string') return undefined
-    if (value.length < LONG_NUMBER) return numericParts(value)
-    // The place is the key, because a lookup by the text itself would read the text again.
-    return this.once(`number:${idOf(path)}`, () => numericParts(value))
+  onceFrom<T>(other: Pattern, value: Value, name: string, build: () => T): T {
+    if (typeof value !== 'string' || value.length < LONG_TEXT) return build()
+    // The place is in the key, because a lookup by the text itself would read the text again.
+    return this.once(JSON.stringify([name, idOf(this.pathOf(other))]), build)
   }
 
   once<T>(key: string, build: () => T): T {
@@ -147,8 +144,8 @@ class ListWithGaps {
   [key: string]: Value
 }
 
-/** Texts from this length on are read as numbers only once in a run. */
-const LONG_NUMBER = 100
+/** Texts from this length on are worth keeping what was worked out from them. */
+const LONG_TEXT = 100
 
 /**
  * Many fields can be compared with the same field, and each message can repeat its value, so one long value would fill the memory.
@@ -281,7 +278,8 @@ class Run {
     const copied = typeof words.value === 'object' && words.value.copied ? words.value.items[0]! : undefined
     const limit = copied ?? words.value ?? params.at(-1)
     let number: NumericParts | undefined
-    if (copied !== undefined && typeof field.get(others[0]!) === 'string') number = field.numberIn(others[0]!)
+    const other = copied === undefined ? undefined : field.get(others[0]!)
+    if (typeof other === 'string') number = field.onceFrom(others[0]!, other, 'number', () => numericParts(other))
     else if (typeof limit === 'string') number = numericParts(limit)
     const { message, used } = this.writer.message(field, name, variant, words, number?.float ?? NaN, rule.message)
     if (copied !== undefined && used.has('value')) {

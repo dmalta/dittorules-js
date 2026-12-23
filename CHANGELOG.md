@@ -11,6 +11,8 @@ The JavaScript and Python packages have the same version when they give the same
   repeat more than 10,000,000 characters of such texts, not counting the first 200 in each message.
 - Fixed: a rule such as `required_if:type,company` read a long text in `type` again for every list element, so a request of 1 MB could
   take minutes. The text is now read once. Answers and messages are the same.
+- Fixed: the same for `gt`, `gte`, `lt`, `lte`, the date rules and `unique` with an ID from another field, such as `lte:max_qty`,
+  `after:start` and `unique:users,email,[id]`. The database still gets the full ID with each question, so limit its length first.
 - Fixed: the texts for `1` and `0` in `values` now also stand for `true` and `false`, as in Laravel. The message had the word `true`.
 
 ## 0.1.0 (2026-12-19)

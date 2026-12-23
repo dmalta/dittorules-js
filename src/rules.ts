@@ -9,7 +9,7 @@ import { Pattern as Regex } from './regex.ts'
 import { lowerCase, upperCase } from './unicode.ts'
 import {
   Decimal, count, fitsInteger, hasKey, isBlank, isContainer, isList, isNumeric, isNumericText, keysOf, looseEquals,
-  numericEquals, numericParts, strictEquals, textLength, toText, trim, type NumericParts, type Value,
+  numericEquals, numericParts, strictEquals, textLength, toText, trim, type Value,
 } from './values.ts'
 
 /** All rules, ported from Laravel's `ValidatesAttributes` (what they check) and `ReplacesAttributes` (what messages say). */
@@ -30,8 +30,11 @@ export interface Field {
   /** The value of another field. A `*` means the same element that this field is in. */
   get(field: Pattern): Value | undefined
   rulesOf(field: Pattern): FieldRules | undefined
-  /** The number that the text of another field holds, if any. */
-  numberIn(field: Pattern): NumericParts | undefined
+  /**
+   * Works something out from the value of another field. Reads a long text only once in a run, because every element of a
+   * list can ask for it. The name says what it works out.
+   */
+  onceFrom<T>(other: Pattern, value: Value, name: string, build: () => T): T
   /** Builds something once per run. */
   once<T>(key: string, build: () => T): T
 }
@@ -142,10 +145,10 @@ const isOneOf: Condition = (field, [other], values) => {
     if (value === null && lowerCase(text) === 'null') expected = null
     if (strict) return value === expected
     if (!isText(value) || !isText(expected)) return looseEquals(value, expected)
-    // As `looseEquals`, but the text of the other field can be long, and every element of a list can ask for it.
+    // As `looseEquals`, but reads the number in the other field only once.
     if (value === expected) return true
     const listed = numericParts(expected)
-    const own = listed && field.numberIn(other!)
+    const own = listed && field.onceFrom(other!, value, 'number', () => numericParts(value))
     return own !== undefined && numericEquals(own, listed!)
   })
 }
@@ -239,21 +242,23 @@ const compareSize = (accepts: (order: number) => boolean): Definition =>
         return size !== undefined && accepts(size.compare(limit))
       }
       const compared = field.get(other!) ?? null
-      const bothNumeric = isNumeric(value) && isNumeric(compared)
+      const bothNumeric = isNumeric(value) && field.onceFrom(other!, compared, 'is numeric', () => isNumeric(compared))
       if (!bothNumeric && typeOf(value) !== typeOf(compared)) return false
       const size = sizeOf(value, numeric)
-      const otherSize = sizeOf(compared, numeric)
+      const otherSize = field.onceFrom(other!, compared, numeric ? 'size' : 'length', () => sizeOf(compared, numeric))
       return size !== undefined && otherSize !== undefined && accepts(size.compare(otherSize))
     }
   }, {
     params: [1, 1], fields: 1, variants: 'size',
     words: ([param], say, field, [other]) => {
       const compared = other && field.get(other)
-      if (compared === undefined || compared === null) return { value: say.label(param!) }
-      if (isNumeric(compared)) {
-        if (field.rules.numeric || isNumeric(field.value)) return { value: copiedText(trim(toText(compared))) }
+      if (!other || compared === undefined || compared === null) return { value: say.label(param!) }
+      const numeric = field.rules.numeric || isNumeric(field.value)
+      if (numeric && field.onceFrom(other, compared, 'is numeric', () => isNumeric(compared))) {
+        return { value: copiedText(field.onceFrom(other, compared, 'trimmed', () => trim(toText(compared)))) }
       }
-      return { value: String(isContainer(compared) ? count(compared) : textLength(toText(compared))) }
+      const length = () => String(isContainer(compared) ? count(compared) : textLength(toText(compared)))
+      return { value: field.onceFrom(other, compared, 'length as text', length) }
     },
   })
 
@@ -430,16 +435,17 @@ const compareDate = (accepts: (order: number) => boolean, whenMissing: Missing):
     if (!isTextOrNumber(value)) return false
     const { dateFormat } = field.rules
     const compared = other ? field.get(other) ?? null : param!
+    const read = (name: string, build: () => Moment | undefined) => (other ? field.onceFrom(other, compared, name, build) : build())
     if (dateFormat) {
       if (compared === null) return true
       const otherFormat = (other && field.rulesOf(other)?.dateFormat) ?? dateFormat
       const first = readDate(value, dateFormat, field.now)
-      const second = readDate(compared, otherFormat, field.now)
+      const second = read(`date ${otherFormat.format}`, () => readDate(compared, otherFormat, field.now))
       return first !== undefined && second !== undefined &&
         accepts(first.seconds - second.seconds || first.microseconds - second.microseconds)
     }
     const first = momentOf(value, field.now)
-    const second = momentOf(compared, field.now)
+    const second = read('date', () => momentOf(compared, field.now))
     return first && second ? accepts(first.seconds - second.seconds) : whenMissing(first, second)
   }, {
     params: [1, 1], fields: 1, variants: 'date',
@@ -505,7 +511,8 @@ const unique = rule((params, _, shape) => {
   return (value, field) => {
     // Differs from Laravel: a list fails. There it causes an internal error.
     if (isContainer(value)) return false
-    const id = ignoredId(source ? field.get(source) ?? null : ignored)
+    const owner = source ? field.get(source) ?? null : ignored
+    const id = source ? field.onceFrom(source, owner, 'ignored ID', () => ignoredId(owner)) : ignoredId(owner)
     return {
       query: { ...query, conditions: copyOf(query.conditions), values: value === null ? [null] : [databaseText(value)], exclude: id === null ? null : { column: idColumn, value: id } },
       passes: (count) => count === 0,

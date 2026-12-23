@@ -253,9 +253,11 @@ const WEEKDAY_NAME = new RegExp(WEEKDAY, 'iy')
 
 /** A `date_format` pattern. Throws when it has a letter that is not supported. */
 export class DateFormat {
+  readonly format: string
   private readonly tokens: { char: string; literal: boolean }[] = []
 
   constructor(format: string) {
+    this.format = format
     const chars = [...format]
     for (let i = 0; i < chars.length; i++) {
       const char = chars[i]!

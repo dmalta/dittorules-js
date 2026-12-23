@@ -203,6 +203,36 @@ test('a long text that many elements ask for', (t) => {
   }
 })
 
+test('a long text that many elements are compared with', (t) => {
+  let read = 0
+  const { exec } = RegExp.prototype
+  const { charCodeAt } = String.prototype
+  t.mock.method(RegExp.prototype, 'exec', function (this: RegExp, text: string) {
+    if (text.length >= 5000) read++
+    return exec.call(this, text)
+  })
+  t.mock.method(String.prototype, 'charCodeAt', function (this: string, at: number) {
+    if (this.length >= 5000) read++
+    return charCodeAt.call(this, at)
+  })
+  const database = new MemoryDatabase({ t: [] })
+  const dates = ['date_equals', 'before', 'before_or_equal', 'after', 'after_or_equal']
+  for (const rule of [...['gt', 'gte', 'lt', 'lte', ...dates].map((name) => `${name}:b`), 'unique:t,c,[b]']) {
+    for (const start of ['', 'numeric|', 'date_format:Y-m-d|']) {
+      const messages = { [rule.split(':')[0]!]: 'No.', numeric: 'No.', date_format: 'No.' }
+      const validator = new Validator({ rules: { 'a.*': start + rule, b: 'nullable' }, messages })
+      for (const text of ['9'.repeat(5000), `${'9'.repeat(5000)}x`, 'é'.repeat(5000), `${' '.repeat(5000)}1`]) {
+        const [few, many] = [1, 10].map((times) => {
+          read = 0
+          validator.validate({ a: Array(times).fill([1, '1', 'x', '2026-01-01']).flat(), b: text }, { database })
+          return read
+        })
+        assert.equal(many, few, `${start}${rule} ${text.slice(-2)}`)
+      }
+    }
+  }
+})
+
 test('a long text that is removed during a run', () => {
   const rules = { x: 'required_if:a.kind,1', a: 'exclude_if:off,1', 'a.kind': 'string', y: 'required_if:a.kind,1' }
   const validator = new Validator({ rules, messages: { required_if: 'No.' } })
