@@ -141,10 +141,11 @@ const READERS: Reader[] = [
   dateReader(`${D}(?:st|nd|rd|th)?[ .-]*${MONTH}[ .-]*${Y}(?![0-9])`, ([, d, m, y]) => [y!, m!, d!]),
   dateReader(`${MONTH}[ .-]*${D}(?:st|nd|rd|th)?[, ]+${Y}(?![0-9])`, ([, m, d, y]) => [y!, m!, d!]),
   dateReader(`${MONTH}[ .-]*${Y}(?![0-9])`, ([, m, y]) => [y!, m!, '1']),
-  reader('t?(2[0-4]|[01]?[0-9]):([0-5]?[0-9])(?::(60|[0-5]?[0-9])(?:\\.([0-9]+))?)?(?![0-9:])(?: *([ap])\\.?m\\.?(?![a-z]))?', (draft, match) => {
+  // As in PHP, only a space or the end may follow "am" and "pm".
+  reader('t?(2[0-4]|[01]?[0-9]):([0-5]?[0-9])(?::(60|[0-5]?[0-9])(?:\\.([0-9]+))?)?(?![0-9:])(?: *([ap])\\.?m\\.?(?![^ \\t]))?', (draft, match) => {
     return readTime(draft, match[1]!, match[2]!, match[3] ?? '00', match[4] ?? '', match[5])
   }),
-  reader('(1[0-2]|0?[1-9]) *([ap])\\.?m\\.?(?![a-z])', (draft, match) => readTime(draft, match[1]!, '00', '00', '', match[2])),
+  reader('(1[0-2]|0?[1-9]) *([ap])\\.?m\\.?(?![^ \\t])', (draft, match) => readTime(draft, match[1]!, '00', '00', '', match[2])),
   reader(`([+-]?) *([0-9]{1,9}) *${UNIT}(?![a-z])`, (draft, match) => {
     draft.addRelative(Number(match[2]) * (match[1] === '-' ? -1 : 1), match[3]!)
     return true
