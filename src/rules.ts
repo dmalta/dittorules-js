@@ -9,7 +9,7 @@ import { Pattern as Regex } from './regex.ts'
 import { lowerCase, upperCase } from './unicode.ts'
 import {
   Decimal, count, fitsInteger, hasKey, isBlank, isContainer, isList, isNumeric, isNumericText, keysOf, looseEquals,
-  strictEquals, textLength, toText, trim, type Value,
+  numericEquals, numericParts, strictEquals, textLength, toText, trim, type NumericParts, type Value,
 } from './values.ts'
 
 /** All rules, ported from Laravel's `ValidatesAttributes` (what they check) and `ReplacesAttributes` (what messages say). */
@@ -30,6 +30,8 @@ export interface Field {
   /** The value of another field. A `*` means the same element that this field is in. */
   get(field: Pattern): Value | undefined
   rulesOf(field: Pattern): FieldRules | undefined
+  /** The number that the text of another field holds, if any. */
+  numberIn(field: Pattern): NumericParts | undefined
   /** Builds something once per run. */
   once<T>(key: string, build: () => T): T
 }
@@ -138,7 +140,13 @@ const isOneOf: Condition = (field, [other], values) => {
     let expected: Value = text
     if (readsBoolean && (text === 'true' || text === 'false')) expected = text === 'true'
     if (value === null && lowerCase(text) === 'null') expected = null
-    return strict ? value === expected : looseEquals(value, expected)
+    if (strict) return value === expected
+    if (!isText(value) || !isText(expected)) return looseEquals(value, expected)
+    // As `looseEquals`, but the text of the other field can be long, and every element of a list can ask for it.
+    if (value === expected) return true
+    const listed = numericParts(expected)
+    const own = listed && field.numberIn(other!)
+    return own !== undefined && numericEquals(own, listed!)
   })
 }
 const not = (condition: Condition): Condition => (...args) => !condition(...args)

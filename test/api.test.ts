@@ -183,3 +183,29 @@ test('long messages without a value of another field', () => {
   const named = { rules: { 'rows.*.note': 'required_if:kind,0' }, values: { kind: { 0: long } } }
   assert.equal(count(named, { kind: '0', rows: Array(600).fill({}) }), 600)
 })
+
+test('a long text that many elements ask for', (t) => {
+  // Reading the text again for each element would make the time grow with the square of the input.
+  const read: number[] = []
+  const exec = RegExp.prototype.exec
+  t.mock.method(RegExp.prototype, 'exec', function (this: RegExp, text: string) {
+    if (text.length > 5000 && this.source.includes('[eE]')) read.push(text.length) // Only the pattern for numbers.
+    return exec.call(this, text)
+  })
+  const names = ['required', 'exclude', 'prohibited', 'missing', 'present']
+  const rules = [...names.flatMap((name) => [`${name}_if`, `${name}_unless`]), 'accepted_if', 'declined_if']
+  const fields = Object.fromEntries(rules.flatMap((rule) => ['a', 'b'].map((field) => [`items.*.${field}_${rule}`, `${rule}:${field},1,2`])))
+  const validator = new Validator({ rules: fields, messages: Object.fromEntries(rules.map((rule) => [rule, 'No.'])) })
+  for (const text of [`${'1'.repeat(5000)}x`, `${'0'.repeat(5000)}1`]) {
+    read.length = 0
+    validator.validate({ a: text, b: text, items: Array(50).fill({}) })
+    assert.deepEqual(read, [5001, 5001], 'once for each of the two fields')
+  }
+})
+
+test('a long text that is removed during a run', () => {
+  const rules = { x: 'required_if:a.kind,1', a: 'exclude_if:off,1', 'a.kind': 'string', y: 'required_if:a.kind,1' }
+  const validator = new Validator({ rules, messages: { required_if: 'No.' } })
+  const wrong = (off: number) => Object.keys(validator.validate({ a: { kind: `${'0'.repeat(5000)}1` }, off }).errors)
+  assert.deepEqual([wrong(1), wrong(0)], [['x'], ['x', 'y']])
+})

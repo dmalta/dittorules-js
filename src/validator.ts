@@ -5,7 +5,7 @@ import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
 import { idOf, lookup, matches, nameOf, resolve, wildcardKeys, type Path, type Pattern } from './paths.ts'
 import type { Field } from './rules.ts'
 import { compileSchema, type CompiledRule, type CustomRule, type RuleSet, type Schema, type SchemaSource } from './schema.ts'
-import { child, count, hasKey, isBlank, isContainer, isNumeric, numericParts, removeKey, type Container, type Value } from './values.ts'
+import { child, count, hasKey, isBlank, isContainer, isNumeric, numericParts, removeKey, type Container, type NumericParts, type Value } from './values.ts'
 
 export interface ValidatorOptions {
   /** Your own rules, by name. */
@@ -122,6 +122,15 @@ class RunningField implements Field {
     return this.run.fields.get(idOf(this.pathOf(field)))?.rules
   }
 
+  numberIn(field: Pattern): NumericParts | undefined {
+    const path = this.pathOf(field)
+    const value = lookup(this.run.data, path)
+    if (typeof value !== 'string') return undefined
+    if (value.length < LONG_NUMBER) return numericParts(value)
+    // The place is the key, because a lookup by the text itself would read the text again.
+    return this.once(`number:${idOf(path)}`, () => numericParts(value))
+  }
+
   once<T>(key: string, build: () => T): T {
     const { cache } = this.run
     if (!cache.has(key)) cache.set(key, build())
@@ -137,6 +146,9 @@ class RunningField implements Field {
 class ListWithGaps {
   [key: string]: Value
 }
+
+/** Texts from this length on are read as numbers only once in a run. */
+const LONG_NUMBER = 100
 
 /**
  * Many fields can be compared with the same field, and each message can repeat its value, so one long value would fill the memory.
@@ -268,8 +280,10 @@ class Run {
     else if (definition.variants === 'list') variant = isContainer(field.value) ? 'entries' : 'type'
     const copied = typeof words.value === 'object' && words.value.copied ? words.value.items[0]! : undefined
     const limit = copied ?? words.value ?? params.at(-1)
-    const amount = typeof limit === 'string' ? numericParts(limit)?.float ?? NaN : NaN
-    const { message, used } = this.writer.message(field, name, variant, words, amount, rule.message)
+    let number: NumericParts | undefined
+    if (copied !== undefined && typeof field.get(others[0]!) === 'string') number = field.numberIn(others[0]!)
+    else if (typeof limit === 'string') number = numericParts(limit)
+    const { message, used } = this.writer.message(field, name, variant, words, number?.float ?? NaN, rule.message)
     if (copied !== undefined && used.has('value')) {
       this.longCopies += Math.max(0, Math.min(message.length, copied.length) - LONG_COPY)
       if (this.longCopies > MAX_LONG_COPIES) throw new DataError('The messages for this data are too long')
