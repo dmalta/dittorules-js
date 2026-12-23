@@ -1,5 +1,6 @@
 import { prepare, setKey } from './data.ts'
 import type { Database, Query } from './database.ts'
+import { DataError } from './errors.ts'
 import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
 import { idOf, lookup, matches, nameOf, resolve, wildcardKeys, type Path, type Pattern } from './paths.ts'
 import type { Field } from './rules.ts'
@@ -137,6 +138,13 @@ class ListWithGaps {
   [key: string]: Value
 }
 
+/**
+ * Many fields can be compared with the same field, and each message can repeat its value, so one long value would fill the memory.
+ * This limits the characters that all messages of a run copy from other fields, not counting the first 200 in each message.
+ */
+const LONG_COPY = 200
+const MAX_LONG_COPIES = 10_000_000
+
 class Run {
   data: Container
   readonly now: number
@@ -146,6 +154,7 @@ class Run {
   private readonly failures: Failure[] = []
   private readonly excluded = new Set<string>()
   private readonly listsWithGaps: Path[] = []
+  private longCopies = 0
 
   constructor(schema: Schema, data: Container, writer: Writer, now: number) {
     this.data = data
@@ -257,9 +266,14 @@ class Run {
     if (definition.variants === 'date') variant = others.length > 0 ? 'field' : 'date'
     else if (definition.variants === 'size') variant = sizeVariant(field, rule)
     else if (definition.variants === 'list') variant = isContainer(field.value) ? 'entries' : 'type'
-    const limit = words.value ?? params.at(-1)
+    const copied = typeof words.value === 'object' && words.value.copied ? words.value.items[0]! : undefined
+    const limit = copied ?? words.value ?? params.at(-1)
     const amount = typeof limit === 'string' ? numericParts(limit)?.float ?? NaN : NaN
-    const message = this.writer.message(field, name, variant, words, amount, rule.message)
+    const { message, used } = this.writer.message(field, name, variant, words, amount, rule.message)
+    if (copied !== undefined && used.has('value')) {
+      this.longCopies += Math.max(0, Math.min(message.length, copied.length) - LONG_COPY)
+      if (this.longCopies > MAX_LONG_COPIES) throw new DataError('The messages for this data are too long')
+    }
     this.failures.push({ field: field.name, rule: name, params, message })
   }
 

@@ -50,8 +50,11 @@ export interface Question {
 
 export type Check = (value: Value, field: Field) => boolean | Question
 
-/** Words for the placeholders of a message. A list is a set of words and the text between them. */
-export type Words = Record<string, string | { items: string[]; separator: string }>
+/**
+ * Words for the placeholders of a message. A list is a set of words and the text between them.
+ * `copied` marks text that comes from the value of another field, because a run limits how much of it messages repeat.
+ */
+export type Words = Record<string, string | { items: string[]; separator: string; copied?: true }>
 
 /** Turns names and values into words in the language of the messages. */
 export interface Speaker {
@@ -155,12 +158,16 @@ const when = (condition: Condition, check: Check, options: Partial<Definition>):
   }, { implicit: true, ...options })
 
 const commaList = (items: string[]) => ({ items, separator: ', ' })
+const copiedText = (text: string) => ({ items: [text], separator: '', copied: true as const })
 const fieldList = (names: string[], say: Speaker) => ({ items: names.map((name) => say.label(name)), separator: ' / ' })
 
 const sayOther: Definition['words'] = ([other], say) => ({ other: say.label(other!) })
-const sayOtherAndItsValue: Definition['words'] = ([other], say, field, [pattern]) => ({
-  other: say.label(other!), value: say.value(other!, field.get(pattern!) ?? null),
-})
+const sayOtherAndItsValue: Definition['words'] = ([other], say, field, [pattern]) => {
+  const value = field.get(pattern!) ?? null
+  const text = say.value(other!, value)
+  // The rules can have another text for the value. That one is not from the data.
+  return { other: say.label(other!), value: isTextOrNumber(value) && text === toText(value) ? copiedText(text) : text }
+}
 const sayOtherAndFirst: Definition['words'] = ([other, first], say) => ({ other: say.label(other!), value: say.value(other!, first!) })
 const sayOtherAndList: Definition['words'] = ([other, ...values], say) => ({
   other: say.label(other!), values: commaList(values.map((value) => say.value(other!, value))),
@@ -236,7 +243,7 @@ const compareSize = (accepts: (order: number) => boolean): Definition =>
       const compared = other && field.get(other)
       if (compared === undefined || compared === null) return { value: say.label(param!) }
       if (isNumeric(compared)) {
-        if (field.rules.numeric || isNumeric(field.value)) return { value: trim(toText(compared)) }
+        if (field.rules.numeric || isNumeric(field.value)) return { value: copiedText(trim(toText(compared))) }
       }
       return { value: String(isContainer(compared) ? count(compared) : textLength(toText(compared))) }
     },

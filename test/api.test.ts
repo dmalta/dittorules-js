@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DataError, MemoryDatabase, SchemaError, Validator, type Query } from '../src/index.ts'
+import { DataError, MemoryDatabase, SchemaError, Validator, type Query, type SchemaSource } from '../src/index.ts'
 import { SqliteDatabase } from './sqlite.ts'
 
 test('a schema with everything', () => {
@@ -150,4 +150,36 @@ test('a long key above many values', () => {
   const validator = new Validator({ rules: { 'a.*.*': 'integer' } })
   assert.throws(() => validator.validate({ a: { ['k'.repeat(100_000)]: Array(1000).fill(1) } }), /too many values under long keys/)
   assert.equal(validator.validate({ a: { ['k'.repeat(1000)]: Array(1000).fill(1) } }).valid, true)
+})
+
+test('one long value in the messages of many fields', () => {
+  const tooLong = { name: 'DataError', message: 'The messages for this data are too long' }
+  const zeros = '0'.repeat(50_000)
+  const bids = new Validator({ rules: { 'bids.*': 'integer|lt:limit' } })
+  assert.throws(() => bids.validate({ limit: zeros, bids: Array(25_000).fill(1) }), tooLong)
+  const loud = new Validator({ rules: { 'bids.*': 'integer|lt:limit' }, messages: { lt: 'Less than :VALUE' } })
+  assert.throws(() => loud.validate({ limit: zeros, bids: Array(25_000).fill(1) }), tooLong)
+  const rows = new Validator({ rules: { 'rows.*.note': 'required_if:kind,0' } })
+  assert.throws(() => rows.validate({ kind: zeros, rows: Array(25_000).fill({}) }), tooLong)
+
+  // Each message counts 10,000 characters, because the first 200 are free.
+  const limit = '0'.repeat(10_200)
+  const { failures } = bids.validate({ limit, bids: Array(1000).fill(1) })
+  assert.equal(failures.length, 1000)
+  assert.ok(failures.every(({ message }) => message.includes(limit)), 'messages are not shortened')
+  assert.throws(() => bids.validate({ limit, bids: Array(1001).fill(1) }), tooLong)
+})
+
+test('long messages without a value of another field', () => {
+  const count = (schema: SchemaSource, data: object) => new Validator(schema).validate(data).failures.length
+  const codes = Array.from({ length: 1000 }, (_, i) => String(10_000_000 + i))
+  assert.equal(count({ rules: { 'rows.*.sku': [['in', ...codes]] } }, { rows: Array(2000).fill({ sku: 'x' }) }), 2000)
+
+  const long = 'x'.repeat(20_300)
+  const limit = '0'.repeat(20_300)
+  assert.equal(count({ rules: { 'bids.*': 'lt:limit' }, messages: { lt: long } }, { limit, bids: Array(600).fill(1) }), 600)
+  const input = `${'0'.repeat(20_299)}1`
+  assert.equal(count({ rules: { 'bids.*': 'lt:limit' }, messages: { lt: ':input' } }, { limit, bids: Array(600).fill(input) }), 600)
+  const named = { rules: { 'rows.*.note': 'required_if:kind,0' }, values: { kind: { 0: long } } }
+  assert.equal(count(named, { kind: '0', rows: Array(600).fill({}) }), 600)
 })

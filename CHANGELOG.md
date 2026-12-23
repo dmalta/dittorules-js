@@ -6,6 +6,9 @@ The JavaScript and Python packages have the same version when they give the same
 
 - Fixed: some numbers with decimals were cut to 14 digits instead of rounded, so `84.16` was read as `84.159999999999`. Rules such as
   `decimal`, `multiple_of`, `in`, `min` and `max` could refuse them. Python was right.
+- Fixed: a message with the value of another field, such as `lte:max_qty` or `required_if:type,1`, had the full text of that field. One
+  long text and many wrong list elements could fill the memory. Now the data is refused with a `DataError` when the messages of a run
+  repeat more than 10,000,000 characters of such texts, not counting the first 200 in each message.
 
 ## 0.1.0 (2026-12-19)
 
