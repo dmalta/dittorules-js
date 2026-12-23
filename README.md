@@ -83,6 +83,18 @@ A validator never changes, so all requests can share it. `data` is what
 `JSON.parse` can return. Anything else, such as a `Date`, gives a `DataError`. `now` sets the time for rules such as `after:today`.
 All dates without an offset are in UTC.
 
+### Data that you do not trust
+
+- `array` accepts lists and also maps, as in Laravel, where both are one type. The rules for `roles.*` check the values of a map and not
+  its keys. So with `roles: array` and `roles.*: in:user,editor` the data `{"roles": {"admin": "user"}}` is valid, and `Object.keys` gives
+  the unchecked key `admin`. Where your app needs a list, also check `Array.isArray(value)`. The rule `list` refuses such keys, but still
+  accepts a map with the keys `0`, `1`, `2` and so on. For a map, name the allowed keys, as in `array:name,email`.
+- Names with `*` may stand for at most 100,000 places in the data, all together. More give a `DataError` before any rule runs.
+  `new Validator(schema, { maxFields: 500_000 })` changes the limit. `max` on a list does not stop the rules of its elements.
+- Messages can repeat a long text from another field. When they repeat too much of it, the data gives a `DataError`, so expect that error
+  for any input and answer it as you answer data that is not valid.
+- Numbers are 64-bit floats, so whole numbers beyond 2^53 are rounded. Send such IDs as text.
+
 ### Text is cleaned first
 
 As in a Laravel app, text is trimmed and empty text becomes null before the rules run. So an optional field needs `nullable`.
@@ -152,6 +164,7 @@ Bind the values and quote the names, as here. Names of tables and columns come o
 In `unique:users,email,[id]` the ID comes from the data, so use it only with an ID that you checked.
 
 Each element of `ids.*` with `exists` is one question. `ids` with `array|exists:users,id` is one question for the whole list.
+When a list has failed a rule, such as `max:100`, there are no questions about its elements.
 
 ### From the browser
 

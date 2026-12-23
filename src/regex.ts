@@ -5,7 +5,7 @@ import { CharSet, category, ignoreCase, invert, union, type Ranges } from './uni
  * PHP patterns, parsed and matched by our own code, so that both packages give the same answer.
  * Differs from PHP: text is always read as characters, as with the flag u. Backreferences, possessive and atomic groups, inline flags,
  * recursion, POSIX classes and lookbehind of variable length are refused.
- * The matcher never tries the same choice at the same position twice, so time grows with pattern size times text length.
+ * The matcher never tries the same choice at the same position twice, also in lookaround, so time grows with pattern size times text length.
  */
 
 type Node =
@@ -26,7 +26,8 @@ type Instruction =
   | { op: 'look'; options: LookOption[]; negate: boolean }
   | { op: 'match' }
 
-type Program = { code: Instruction[]; splits: number }
+/** `seconds` has the second place of each split, by its number. `allSplits` also counts the ones in lookaround. */
+type Program = { code: Instruction[]; splits: number; allSplits: number; seconds: number[] }
 /** Lookbehind starts `width` characters back, once per alternative. Lookahead has one option with width 0. */
 type LookOption = { program: Program; width: number }
 
@@ -58,7 +59,7 @@ export class Pattern {
   /** Undefined when the answer needs too much work. As in PHP, both `regex` and `not_regex` fail then. */
   test(text: string): boolean | undefined {
     const codes = Array.from(text, (char) => char.codePointAt(0)!)
-    if (this.program.splits * (codes.length + 1) > MAX_CHOICES) return undefined
+    if (this.program.allSplits * (codes.length + 1) > MAX_CHOICES) return undefined
     // Patterns without lookaround need about one step per instruction and character.
     const steps = Math.max(20 * codes.length, Math.min(2 * this.program.code.length * codes.length, MAX_STEPS))
     const run = new Run(codes, this.word, 1_000_000 + steps)
@@ -328,6 +329,7 @@ class Parser {
 function compile(node: Node): Program {
   const program: Instruction[] = []
   let splits = 0
+  let splitsInLooks = 0
 
   const add = (instruction: Instruction): number => {
     if (program.length >= MAX_PROGRAM) throw new SchemaError('it is too large')
@@ -389,6 +391,7 @@ function compile(node: Node): Program {
       case 'look': {
         const alternatives = node.behind && node.node.type === 'choice' ? node.node.nodes : [node.node]
         const options = alternatives.map((option) => ({ program: compile(option), width: node.behind ? width(option) : 0 }))
+        for (const { program } of options) splitsInLooks += program.allSplits
         add({ op: 'look', options, negate: node.negate })
       }
     }
@@ -396,7 +399,8 @@ function compile(node: Node): Program {
 
   emit(node)
   program.push({ op: 'match' })
-  return { code: program, splits }
+  const seconds = program.flatMap((instruction) => (instruction.op === 'split' ? [instruction.second] : []))
+  return { code: program, splits, allSplits: splits + splitsInLooks, seconds }
 }
 
 /** Number of characters a lookbehind needs. It must be fixed. */
@@ -420,14 +424,17 @@ function width(node: Node): number {
   throw new SchemaError('a lookbehind must have a fixed length')
 }
 
-/** Marks the choices already tried at each position. They failed, or the search would be over. */
-type Visited = { [index: number]: number }
+/** What is known about a choice at a position. In the main pattern no choice is ever `FOUND`, because the search is over then. */
+const TRIED = 1
+const FOUND = 2
 
 class Run {
   steps: number
   private readonly codes: number[]
   private readonly word: CharSet
   private readonly looked = new Map<LookOption[], Map<number, boolean>>()
+  /** The choices tried in each lookaround. All positions of the text share them, or each one would read the rest of the text again. */
+  private readonly tried = new Map<Program, Uint8Array>()
 
   constructor(codes: number[], word: CharSet, steps: number) {
     this.codes = codes
@@ -435,45 +442,58 @@ class Run {
     this.steps = steps
   }
 
-  matches({ code, splits }: Program, start: number, visited: Visited): boolean {
+  /** `isLook` is true for lookaround, where the search goes on after a match. */
+  matches({ code, splits, seconds }: Program, start: number, visited: Uint8Array, isLook = false): boolean {
     const { codes } = this
-    const pending = [0, start]
-    while (pending.length) {
-      let position = pending.pop()!
-      let index = pending.pop()!
-      while (index >= 0) {
-        if (--this.steps <= 0) return false
-        const instruction = code[index]!
-        index++
-        switch (instruction.op) {
-          case 'set':
-            if (position >= codes.length || !instruction.set.has(codes[position]!)) index = -1
-            else position++
-            break
-          case 'split': {
-            const choice = position * splits + instruction.id
-            if (visited[choice]) index = -1
-            else {
-              visited[choice] = 1
-              pending.push(instruction.second, position)
-            }
-            break
-          }
-          case 'jump':
-            index = instruction.to
-            break
-          case 'assert':
-            if (!this.holds(instruction.kind, position)) index = -1
-            break
-          case 'look':
-            if (this.looks(instruction.options, position) === instruction.negate) index = -1
-            break
-          case 'match':
+    // Each choice on the way here, times two. Plus one when its second place is being tried, which only lookaround needs to know.
+    const pending: number[] = []
+    let position = start
+    let index = 0
+    while (true) {
+      if (--this.steps <= 0) return false
+      const instruction = code[index]!
+      let fails = false
+      index++
+      switch (instruction.op) {
+        case 'set':
+          if (position >= codes.length || !instruction.set.has(codes[position]!)) fails = true
+          else position++
+          break
+        case 'split': {
+          const choice = position * splits + instruction.id
+          if (visited[choice] === FOUND) {
+            keepFound(pending, visited, splits)
             return true
+          }
+          if (visited[choice] === TRIED) fails = true
+          else {
+            visited[choice] = TRIED
+            pending.push(choice * 2)
+          }
+          break
         }
+        case 'jump':
+          index = instruction.to
+          break
+        case 'assert':
+          fails = !this.holds(instruction.kind, position)
+          break
+        case 'look':
+          fails = this.looks(instruction.options, position) === instruction.negate
+          break
+        case 'match':
+          if (isLook) keepFound(pending, visited, splits)
+          return true
       }
+      if (!fails) continue
+      let last = pending.pop()
+      while (last !== undefined && last % 2 === 1) last = pending.pop()
+      if (last === undefined) return false
+      if (isLook) pending.push(last + 1)
+      const choice = last / 2
+      position = Math.floor(choice / splits)
+      index = seconds[choice % splits]!
     }
-    return false
   }
 
   private looks(options: LookOption[], position: number): boolean {
@@ -481,10 +501,16 @@ class Run {
     if (!known) this.looked.set(options, (known = new Map()))
     let found = known.get(position)
     if (found === undefined) {
-      found = options.some(({ program, width }) => position >= width && this.matches(program, position - width, {}))
+      found = options.some(({ program, width }) => position >= width && this.matches(program, position - width, this.triedIn(program), true))
       known.set(position, found)
     }
     return found
+  }
+
+  private triedIn(program: Program): Uint8Array {
+    let tried = this.tried.get(program)
+    if (!tried) this.tried.set(program, (tried = new Uint8Array(program.splits * (this.codes.length + 1))))
+    return tried
   }
 
   private holds(kind: Assertion, position: number): boolean {
@@ -508,4 +534,19 @@ class Run {
       }
     }
   }
+}
+
+/**
+ * After a match: the choices that led to it are found. Others at the same positions may have failed only because one of these was
+ * still being tried, so they are open again.
+ */
+function keepFound(pending: number[], visited: Uint8Array, splits: number): void {
+  let done = -1
+  for (const entry of pending) {
+    const position = Math.floor(entry / 2 / splits)
+    if (position === done) continue
+    done = position
+    for (let choice = position * splits; choice < (position + 1) * splits; choice++) if (visited[choice] === TRIED) visited[choice] = 0
+  }
+  for (const entry of pending) visited[Math.floor(entry / 2)] = FOUND
 }

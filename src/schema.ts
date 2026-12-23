@@ -3,7 +3,7 @@ import type { Cleaning } from './data.ts'
 import { SchemaError } from './errors.ts'
 import { checkCatalog, normalizeTag, type Catalog } from './messages.ts'
 import { parseRules, type ParsedRule } from './parser.ts'
-import { canMeet, countStars, parsePath, tooManyStars, type Pattern } from './paths.ts'
+import { NameTree, canMeet, countStars, parsePath, tooManyStars, type Pattern } from './paths.ts'
 import { RULES, UNSUPPORTED, isLiteral, type Check, type Definition, type FieldRules, type Shape } from './rules.ts'
 import { upperFirst } from './unicode.ts'
 import { isContainer, type Value } from './values.ts'
@@ -97,6 +97,7 @@ export interface Schema {
   texts: Record<string, Catalog>
   /** The `unique` and `exists` rules. */
   databaseRules: CompiledRule[]
+  names: NameTree
 }
 
 const KEYS = ['rules', 'locale', 'clean', 'messages', 'attributes', 'values', 'locales']
@@ -128,7 +129,7 @@ export function compileSchema(source: SchemaSource, customRules: Record<string, 
 
   const entries = compileEntries(rules, ruleTable(customRules))
   const databaseRules = entries.flatMap((entry) => entry.rules.compiled.filter(({ definition }) => definition === RULES.unique || definition === RULES.exists))
-  return { entries, locale, cleaning: cleaningOf(clean), texts, databaseRules }
+  return { entries, locale, cleaning: cleaningOf(clean), texts, databaseRules, names: new NameTree(entries.map(({ pattern }) => pattern)) }
 }
 
 function isMap(value: unknown): value is Record<string, unknown> {

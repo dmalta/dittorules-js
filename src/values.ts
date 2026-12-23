@@ -201,7 +201,7 @@ export function fitsInteger(digits: string, negative: boolean): boolean {
   return digits.length < limit.length || (digits.length === limit.length && digits <= limit)
 }
 
-function numericEquals(a: NumericParts, b: NumericParts): boolean {
+export function numericEquals(a: NumericParts, b: NumericParts): boolean {
   if (a.kind === 'float' || b.kind === 'float') return a.float === b.float
   if (a.kind === 'bigText' || b.kind === 'bigText') {
     // PHP compares two texts that do not fit as text, and a number from the data as a float.

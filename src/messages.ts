@@ -156,9 +156,14 @@ export class Writer implements Speaker {
 
   value(name: string, value: Value): string {
     const word = isContainer(value) ? 'list' : value === null ? 'empty' : typeof value === 'boolean' ? String(value) : toText(value)
+    // PHP reads the keys `true` and `false` as 1 and 0. Differs from Laravel: the words `true` and `false` work too.
+    const keys = isContainer(value) ? [] : typeof value === 'boolean' ? [value ? '1' : '0', word] : [word]
     for (const { values } of this.sources) {
-      const text = isContainer(value) ? undefined : own(findByName(values, name)[0], word)
-      if (text !== undefined) return text
+      const texts = findByName(values, name)[0]
+      for (const key of keys) {
+        const text = own(texts, key)
+        if (text !== undefined) return text
+      }
     }
     if (typeof value === 'string' || typeof value === 'number') return word
     for (const { words } of this.sources) {
@@ -168,12 +173,14 @@ export class Writer implements Speaker {
     return word
   }
 
-  /** The message for a failed rule. `count` chooses the plural form. */
-  message(field: Field, rule: string, variant: string | undefined, words: Words, count: number, fallback: string | undefined): string {
+  /** The message for a failed rule, and the names of the words in it. `count` chooses the plural form. */
+  message(field: Field, rule: string, variant: string | undefined, words: Words, count: number, fallback: string | undefined): { message: string; used: Set<string> } {
     const { text, language } = this.find(field.name, rule, variant, fallback)
     const form = typeof text === 'string' ? text : text[pluralIndex(language, count)] ?? text[0]!
     const label = this.label(field.name)
-    return fill(form, { ...positions(field.name), ...words, attribute: label, input: this.value(field.name, field.value) })
+    const used = new Set<string>()
+    const message = fill(form, { ...positions(field.name), ...words, attribute: label, input: this.value(field.name, field.value) }, used)
+    return { message, used }
   }
 
   private find(name: string, rule: string, variant: string | undefined, fallback: string | undefined): { text: MessageText; language: string } {
@@ -240,17 +247,22 @@ function positions(name: string): Words {
 /**
  * Replaces all placeholders in one pass, so that words from the input are never read as placeholders.
  * Differs from Laravel: there each placeholder is replaced in turn, so input such as `:max` would change too.
+ * Adds the names of the words that it writes to `used`.
  */
-function fill(text: string, words: Words): string {
+function fill(text: string, words: Words, used?: Set<string>): string {
   return text.replace(/:([A-Za-z]+(?:[_-][A-Za-z]+)*)/g, (whole, token: string) => {
     for (let end = token.length; end > 0; end--) {
       const name = token.slice(0, end)
       const word = own(words, name.toLowerCase())
       if (word === undefined) continue
       const { items, separator } = typeof word === 'string' ? { items: [word], separator: '' } : word
-      if (name === name.toLowerCase()) return items.join(separator) + token.slice(end)
-      if (name === name.toUpperCase()) return upperCase(items.join(separator)) + token.slice(end)
-      if (name === upperFirst(name.toLowerCase())) return items.map(upperFirst).join(separator) + token.slice(end)
+      let written: string
+      if (name === name.toLowerCase()) written = items.join(separator)
+      else if (name === name.toUpperCase()) written = upperCase(items.join(separator))
+      else if (name === upperFirst(name.toLowerCase())) written = items.map(upperFirst).join(separator)
+      else continue
+      used?.add(name.toLowerCase())
+      return written + token.slice(end)
     }
     return whole
   })
