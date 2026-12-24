@@ -2483,3 +2483,4 @@
 {"id": "regex-lookaround-006/2", "schema": {"rules": {"a": [["regex", "/^(?:(?=(?:a|b)*(?:c|$))\\w)+$/"]]}}, "data": {"a": "abdab"}, "expected": {"valid": false, "errors": {"a": ["The a field format is invalid."]}, "failures": [{"field": "a", "rule": "regex", "params": ["/^(?:(?=(?:a|b)*(?:c|$))\\w)+$/"], "message": "The a field format is invalid."}], "validated": null}}
 {"id": "regex-lookaround-007/1", "schema": {"rules": {"a": [["regex", "/(?<!a(?=b*c))b+c/"]]}}, "data": {"a": "abbc"}, "expected": {"valid": true, "errors": {}, "validated": {"a": "abbc"}}}
 {"id": "regex-lookaround-007/2", "schema": {"rules": {"a": [["regex", "/(?<!a(?=b*c))b+c/"]]}}, "data": {"a": "xbbc"}, "expected": {"valid": true, "errors": {}, "validated": {"a": "xbbc"}}}
+{"id": "validated/blank-text-in-array", "schema": {"rules": {"a": "array", "a.*": "integer"}, "clean": false}, "data": {"a": "  "}, "expected": {"valid": true, "errors": {}, "validated": {"a": "  "}}}

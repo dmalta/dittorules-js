@@ -123,8 +123,7 @@ test('a browser that asks a backend', async (t) => {
   const data = { email: 'ana@x.com', ids: [1, 3], list: [1, 2, 2] }
   assert.deepEqual(await backend.validateAsync(data, { database }), backend.validate(data, { database: new MemoryDatabase(USERS) }))
   assert.equal(seen.length, 4)
-  assert.deepEqual([(seen[0] as string[])[0], (seen[0] as string[])[2]], ['POST', 'x'])
-  assert.match((seen[0] as string[])[1]!, /application\/json/)
+  assert.deepEqual(seen[0], ['POST', 'application/json', 'x'])
   const other = new Validator({ rules: { a: 'exists:secrets,id' } })
   await assert.rejects(other.validateAsync({ a: 1 }, { database }), /status 400/)
 })
@@ -155,9 +154,13 @@ test('a backend answers only what its rules ask', async () => {
     { ...email, conditions: [] }, { ...email, conditions: [{ ...email.conditions[0], value: '8' }] }, { ...email, conditions: null },
     { ...email, exclude: { column: 'password', value: 'x' } }, { ...email, exclude: { column: 'key', value: 5 } }, { ...email, exclude: { column: 'key' } },
     { ...email, values: [] }, { ...email, values: ['a', 'b'] }, { ...email, values: [5] }, { ...email, values: [{}] }, { ...email, values: ['\ud800'] },
-    { ...email, values: 'x' }, { ...email, distinct: true }, { ...email, distinct: 1 }, { ...email, extra: 1 },
+    { ...email, values: 'x' }, { ...email, distinct: true }, { ...email, distinct: 1 }, { ...email, distinct: 0 }, { ...email, extra: 1 },
     { ...list, values: [] }, { ...list, values: ['1', '1'] }, { ...list, values: ['1', null] }, { ...list, exclude: { column: 'id', value: '1' } },
   ]) assert.throws(() => validator.answer(question, never), DataError, JSON.stringify(question))
+
+  const few = new Validator(ACCOUNT, { maxFields: 2 })
+  assert.equal(few.answer(list, memory), 2)
+  assert.throws(() => few.answer({ ...list, values: ['1', '2', '3'] }, never), /^DataError: The question has more than 2 values$/)
 
   const later = { count: async (query: Query) => memory.count(query) }
   assert.equal(await validator.answerAsync(email, later), 1)
@@ -165,6 +168,11 @@ test('a backend answers only what its rules ask', async () => {
   await assert.rejects(validator.answerAsync({}, later), DataError)
   const own = new Validator({ rules: { a: 'unique:users,id' } }, { rules: { unique: () => true } })
   assert.throws(() => own.answer({ ...list, distinct: false, values: ['1'] }, never), DataError, 'a rule of your own asks nothing')
+})
+
+test('a rule of your own that replaces unique also runs for a list that failed', () => {
+  const validator = new Validator({ rules: { ids: 'max:1', 'ids.*': 'unique' } }, { rules: { unique: () => false } })
+  assert.deepEqual(validator.validate({ ids: [1, 2] }).failures.map(({ field, rule }) => `${field} ${rule}`), ['ids max', 'ids.0 unique', 'ids.1 unique'])
 })
 
 test('answers from functions', async () => {
@@ -324,6 +332,7 @@ test('many texts at a deep place are cleaned quickly', (t) => {
   for (let i = 0; i < 500; i++) data = { '': data }
   const { join } = Array.prototype
   let joined = 0
+  // Not with t.mock.method, which refuses Array.prototype because it is an array.
   t.after(() => (Array.prototype.join = join))
   Array.prototype.join = function (separator) {
     joined += this.length

@@ -30,6 +30,8 @@ The JavaScript and Python packages have the same version when they give the same
 - Fixed: `clean` with `except` was slow for many texts at a deep place in the data.
 - Changed: better built-in messages. `url` shows an address with a protocol that the rule allows, also as `:example` in your own messages.
   `array` says that an object is fine too, and `present` reads well for names in the plural.
+- `answer` refuses a question with more values than `maxFields`.
+- Fixed: a rule of your own that replaces `unique` or `exists` did not run when an earlier rule of the field had failed.
 
 ## 0.1.0 (2026-12-19)
 

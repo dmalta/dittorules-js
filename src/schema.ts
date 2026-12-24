@@ -128,8 +128,13 @@ export function compileSchema(source: SchemaSource, customRules: Record<string, 
   for (const [tag, catalog] of Object.entries(texts)) checkCatalog(catalog, tag === locale ? 'the schema' : `locales.${tag}`, false)
 
   const entries = compileEntries(rules, ruleTable(customRules))
-  const databaseRules = entries.flatMap((entry) => entry.rules.compiled.filter(({ definition }) => definition === RULES.unique || definition === RULES.exists))
+  const databaseRules = entries.flatMap((entry) => entry.rules.compiled.filter(({ definition }) => isDatabaseRule(definition)))
   return { entries, locale, cleaning: cleaningOf(clean), texts, databaseRules, names: new NameTree(entries.map(({ pattern }) => pattern)) }
+}
+
+/** False for a rule of your own that replaces `unique` or `exists`. */
+export function isDatabaseRule(definition: Definition): boolean {
+  return definition === RULES.unique || definition === RULES.exists
 }
 
 function isMap(value: unknown): value is Record<string, unknown> {

@@ -197,6 +197,8 @@ The backend can also be Python, with the same method.
 `answer` compares the question with the rules, because anyone can send one. A question that the rules do not ask gives a `DataError`, and the
 database is not asked. The answer tells only whether the rule passes, not how many rows there are. Still, people can use it to find out whether
 an e-mail address has an account, as in any sign-up form. So limit how often it can be called, and check who is asking where that matters.
+The other rules of the field, such as `integer` or `max:100`, are not checked here, so limit the size of the request too. A question with more
+than 100,000 values gives a `DataError`, and `maxFields` changes that limit.
 With `unique:users,email,[id]` the caller also chooses the ID.
 
 Each question is one request, one after the other. The check in the browser is for the user. Validate again on the backend when the form
@@ -210,11 +212,13 @@ function returns how many rows match:
 ```ts
 const database = new FunctionDatabase({
   customers: async ({ values }) => (await crm.hasCustomer(values[0]) ? 1 : 0),
-  products: ({ values }) => catalog.filter((product) => values.includes(product.sku)).length,
+  products: ({ values }) => new Set(catalog.map(({ sku }) => sku).filter((sku) => values.includes(sku))).size,
 })
 ```
 
-The function gets the whole question. If the rule has more conditions or an ID to ignore, they are in `conditions` and `exclude`.
+The function gets the whole question. When `distinct` is true, as for `array|exists:products,sku`, count the different values that you find.
+Two rows with the same value must count once, or a value that is not there can pass. If the rule has more conditions or an ID to ignore, they
+are in `conditions` and `exclude`.
 
 ## Messages and languages
 

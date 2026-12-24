@@ -4,7 +4,7 @@ import { DataError, Limit } from './errors.ts'
 import { Texts, Writer, type Catalog, type FormatLabel } from './messages.ts'
 import { idOf, idsAlong, lookup, matches, nameOf, placeLimit, resolve, wildcardKeys, type NameTree, type Path, type Pattern } from './paths.ts'
 import type { Field } from './rules.ts'
-import { compileSchema, type CompiledRule, type CustomRule, type RuleSet, type Schema, type SchemaSource } from './schema.ts'
+import { compileSchema, isDatabaseRule, type CompiledRule, type CustomRule, type RuleSet, type Schema, type SchemaSource } from './schema.ts'
 import { child, count, hasKey, isBlank, isContainer, isNumeric, numericParts, removeKey, type Container, type NumericParts, type Value } from './values.ts'
 
 export interface ValidatorOptions {
@@ -84,7 +84,8 @@ export class Validator {
 
   /**
    * For the backend: answers a question that `BackendDatabase` sent, already parsed from JSON.
-   * Anyone can send one, so it must be a question that these rules ask. Any other gives a `DataError`.
+   * Anyone can send one, so it must be a question that these rules ask, with at most `maxFields` values. Any other gives a
+   * `DataError`. The other rules of the field, such as `integer` or `max:100`, are not checked, so the adapter can get any text.
    * The answer tells only whether the rule passes, not how many rows there are.
    */
   answer(question: unknown, database: Database): number {
@@ -103,6 +104,7 @@ export class Validator {
   /** Asks each rule for its own question about the same values. Only a question that is equal in all parts goes to the database. */
   private known(question: unknown): Query {
     const { values, distinct, exclude } = (question ?? {}) as Partial<Query>
+    if (Array.isArray(values) && values.length > this.maxFields) throw new DataError(`The question has more than ${this.maxFields} values`)
     if (Array.isArray(values) && values.every(isDatabaseValue)) {
       const id = exclude?.value ?? null
       if (isDatabaseValue(id)) {
@@ -306,7 +308,7 @@ class Run {
     return { valid: true, errors, failures, validated: this.validated() }
   }
 
-  private applies({ name, definition }: CompiledRule, field: RunningField): boolean {
+  private applies({ definition }: CompiledRule, field: RunningField): boolean {
     if (definition.excludes) return true
     const { present, value, rules } = field
     if (!present && rules.sometimes) return false
@@ -314,7 +316,7 @@ class Run {
     if (!present || (typeof value === 'string' && isBlank(value))) return false
     if (value === null && rules.nullable) return false
     // Differs from Laravel: there a list that failed `max` still causes a question for each of its elements.
-    return !((name === 'unique' || name === 'exists') && isInOrBelow(this.failed, field.path))
+    return !(isDatabaseRule(definition) && isInOrBelow(this.failed, field.path))
   }
 
   private remove(field: RunningField): void {
@@ -353,7 +355,7 @@ class Run {
     else if (typeof limit === 'string') number = numericParts(limit)
     const { message, used } = this.writer.message(field, name, variant, words, number?.float ?? NaN, rule.message)
     if (copied !== undefined && used.has('value')) {
-      this.longCopies.add(Math.max(0, Math.min(message.length, copied.length) - LONG_COPY))
+      this.longCopies.add(Math.max(0, copied.length - LONG_COPY))
     }
     this.failed.add(idOf(field.path))
     this.failures.push({ field: field.name, rule: name, params, message })
@@ -393,7 +395,7 @@ class Run {
     for (const [id, { path, rules }] of this.fields) {
       const value = lookup(this.data, path)
       if (value === undefined || (value !== null && rules.isParent && parents.has(id))) continue
-      const own = value !== null && rules.isParent && this.names.hasBelow(path) ? emptyLike(value) : value
+      const own = isContainer(value) && rules.isParent && this.names.hasBelow(path) ? emptyLike(value) : value
       let source: Value = this.data
       let target = result
       path.forEach((key, i) => {

@@ -48,7 +48,10 @@ export class MemoryDatabase implements Database {
   }
 }
 
-/** Answers from your own functions, one per table. Each returns how many rows match, or a promise of it. */
+/**
+ * Answers from your own functions, one per table. Each returns how many rows match, or a promise of it. When `distinct` is true,
+ * it returns how many different values it found, so that two rows with the same value count once.
+ */
 export class FunctionDatabase implements Database {
   private readonly functions: Record<string, Database['count']>
 
@@ -79,10 +82,12 @@ export class BackendDatabase implements Database {
 
   async count(query: Query): Promise<number> {
     const { headers, ...options } = this.options
+    const sent = new Headers(headers)
+    sent.set('Content-Type', 'application/json')
     const response = await fetch(this.url, {
       ...options,
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
+      headers: sent,
       body: JSON.stringify(query),
     })
     if (!response.ok) throw new Error(`The backend answered with status ${response.status}`)
